@@ -1,0 +1,1256 @@
+#!/usr/bin/env python3
+"""JusGo UAT booking collaboration CLI: 50 read-only query commands plus 158 guarded write commands.
+
+Queries cover endpoints verified reachable on the UAT gateway on 2026-12-28 and 2026-12-30.
+Write commands: order-create (POST /booking-orders/create, draft by default) plus 157 write operations
+loaded from scripts/write-registry.json. Every write command requires --confirm; high-risk commands
+(HTTP DELETE or cancel/close/reject/ignore/recall/abort/merge/rebook/unseal/batch-seal/send/remind/urge)
+also require --force. None of the 157 registry commands has been executed against UAT yet.
+"""
+
+import argparse
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import sys
+from datetime import date
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlencode
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+CONFIG = Path(__file__).resolve().parents[1] / "references" / "platform-connection.json"
+TRUSTED_GATEWAY = "https://uat.jusda.cloud/api"
+TRUSTED_SERVICES = {
+    "BOOKING_AGENT": "booking-digital-agent-service",
+    "BOOKING_COLLAB": "ai-booking-collaboration",
+}
+TOKEN_ENV = "JUSGO_BOOKING_UAT_TOKEN"
+MAX_RESPONSE = 16 * 1024 * 1024
+
+ENTITY_STATUSES = ("ENABLED", "DISABLED")
+BOOKING_METHODS = ("EDI", "RPA", "EMAIL")
+SUPPLIER_TYPES = ("CARRIER", "FORWARDER")
+TASK_STATUSES = ("PENDING", "PROCESSING", "WAITING_FEEDBACK", "RESULT_RECOGNIZING",
+                 "RESULT_MATCHING", "RESULT_DIFF", "BOOKING_SUCCESS", "BOOKING_FAILED")
+RESULT_TYPES = ("ALL", "ENTRY_TIME", "BOOKING_REFERENCE_NO", "BOOKING_NO", "CARRIER_NAME",
+                "EXEC_PATH", "BL_NO", "CONTRACT_NO", "POL", "POD", "VESSEL", "VOYAGE",
+                "ETD", "ETA", "BOOKING_PARTY", "SHIPPER", "CONSIGNEE", "CNTR_TYPE_QTY",
+                "CARGO_TYPE", "CARGO_DESC", "CY_CUTOFF", "VGM_CUTOFF", "SI_CUTOFF",
+                "CUSTOMS_CUTOFF", "COMPARISON_RESULT", "TASK_STATUS_LABEL")
+MONITOR_TYPES = ("ALL", "CARRIER_NAME", "PORT", "TASK_STATUS", "TASK_ID", "CONTAINER", "ETA_RANGE")
+ORDER_STATUSES = ("DRAFT", "INQUIRY", "BOOKING", "EXPORT_EXECUTION", "IN_TRANSIT",
+                  "DESTINATION_EXECUTION", "TRANSPORT_COMPLETED", "FINANCIAL_RECONCILIATION",
+                  "CLOSED", "EXCEPTION")
+RECEIPT_TYPES = ("ACCEPT", "REJECT", "QUOTE", "CONFIRM", "SPACE_RELEASE")
+FORWARDER_COMPANY_TYPES = ("FORWARDER", "TRUCKING")
+COLLABORATION_MODES = ("SYSTEM_BINDING", "EMAIL_COLLABORATION")
+SHIPMENT_STATUSES = ("BOOKED", "LOADED", "DEPARTED", "IN_TRANSIT", "ARRIVED", "CLEARED",
+                     "DELIVERED", "CANCELLED")
+ORDER_CREATE_FIELD_TYPES = {}
+for _name in ("shipperId", "consigneeId", "notifyPartyId", "forwarderId", "quantity",
+              "totalPackages", "mailAnalysisRecordId"):
+    ORDER_CREATE_FIELD_TYPES[_name] = "integer"
+for _name in ("shipperName", "shipperInfo", "consigneeName", "consigneeInfo", "notifyPartyName",
+              "notifyPartyInfo", "forwarderName", "portOfLoading", "polName", "polServiceType",
+              "etd", "portOfDischarge", "podName", "podServiceType", "eta", "polTimezone",
+              "podTimezone", "vesselName", "voyageNumber", "scheduleCode", "serviceMode",
+              "tradeTerms", "designatedCarrier", "contractType", "freightPaymentType",
+              "contractNumber", "lclIdentification", "loadingType", "cargoType",
+              "totalPackagesUnit", "totalWeightUnit", "totalVolumeUnit", "cargoDescription",
+              "cargoReadyDate", "marks", "remarks", "emailToForwarder", "emailCc",
+              "quoteDeadline"):
+    ORDER_CREATE_FIELD_TYPES[_name] = "string"
+for _name in ("isSplitBill", "isGuaranteed", "isDirect", "isInlandShipping",
+              "isCustomsDeclaration", "proxyInsurance", "submit"):
+    ORDER_CREATE_FIELD_TYPES[_name] = "boolean"
+for _name in ("totalGrossWeight", "length", "width", "height", "totalVolume"):
+    ORDER_CREATE_FIELD_TYPES[_name] = "number"
+for _name in ("receipt", "delivery", "digitalBookingDetails", "shipperAddress",
+              "consigneeAddress", "notifyPartyAddress"):
+    ORDER_CREATE_FIELD_TYPES[_name] = "object"
+for _name in ("containers", "transits", "forwarders", "attachments", "cargoItems"):
+    ORDER_CREATE_FIELD_TYPES[_name] = "array"
+MAX_PAYLOAD = 1024 * 1024
+REGISTRY_PATH = Path(__file__).resolve().parents[1] / "scripts" / "write-registry.json"
+WRITE_METHODS = ("POST", "PUT", "DELETE", "PATCH")
+
+
+def load_write_registry():
+    try:
+        registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        commands = registry["commands"]
+        schemas = registry["schemas"]
+        if registry.get("version") != 1 or not isinstance(commands, list) or not isinstance(schemas, dict):
+            raise ValueError
+        loaded = {}
+        for item in commands:
+            if (not isinstance(item, dict) or not isinstance(item.get("command"), str)
+                    or item.get("method") not in WRITE_METHODS or not isinstance(item.get("path"), str)
+                    or not item["command"] or item["command"] in loaded):
+                raise ValueError
+            loaded[item["command"]] = item
+        if not loaded:
+            raise ValueError
+        return loaded, schemas
+    except (OSError, ValueError, KeyError, TypeError):
+        raise SystemExit("写命令注册表缺失或损坏，无法加载写命令") from None
+
+
+WRITE_COMMANDS, WRITE_SCHEMAS = load_write_registry()
+
+
+class Failure(Exception):
+    def __init__(self, exit_code, error, message):
+        self.exit_code = exit_code
+        self.error = error
+        self.message = message
+
+
+class RawBody:
+    def __init__(self, data, content_type):
+        self.data = data
+        self.content_type = content_type
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def single_line(max_len):
+    def parse(value):
+        value = value.strip()
+        if not value or len(value) > max_len or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+            raise argparse.ArgumentTypeError(f"请输入 1–{max_len} 个字符的非空单行文本")
+        return value
+    return parse
+
+
+def non_negative_int(value):
+    text = value.strip()
+    if not re.fullmatch(r"\d{1,6}", text):
+        raise argparse.ArgumentTypeError("请输入 0–999999 的整数")
+    return int(text)
+
+
+def page_size(value):
+    number = non_negative_int(value)
+    if number < 1 or number > 200:
+        raise argparse.ArgumentTypeError("请输入 1–200 的整数")
+    return number
+
+
+def boolean_value(value):
+    text = value.strip().lower()
+    if text in ("true", "1"):
+        return True
+    if text in ("false", "0"):
+        return False
+    raise argparse.ArgumentTypeError("请输入 true 或 false")
+
+
+def int64_value(value):
+    text = value.strip()
+    if not re.fullmatch(r"\d{1,19}", text):
+        raise argparse.ArgumentTypeError("请输入非负整数 ID")
+    return int(text)
+
+
+def int64_list(value):
+    parts = [part.strip() for part in value.split(",")]
+    if not parts or any(not part for part in parts):
+        raise argparse.ArgumentTypeError("请输入逗号分隔的非负整数 ID")
+    return [int64_value(part) for part in parts]
+
+
+def date_value(value):
+    text = value.strip()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        raise argparse.ArgumentTypeError("请输入 YYYY-MM-DD 格式日期")
+    try:
+        date.fromisoformat(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("请输入有效的 YYYY-MM-DD 日期") from None
+    return text
+
+
+def path_token(value):
+    text = value.strip()
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", text):
+        raise argparse.ArgumentTypeError("请输入 1–64 位字母、数字、下划线、点或短横线组成的值")
+    return text
+
+
+def kebab_name(name):
+    text = re.sub(r"(?<=[a-z0-9])([A-Z])", r"-\1", name)
+    text = re.sub(r"(?<=[A-Z])([A-Z][a-z])", r"-\1", text)
+    return text.replace("_", "-").replace(" ", "-").lower()
+
+
+def arg_dest(name):
+    return kebab_name(name).replace("-", "_")
+
+
+def write_path_token(value):
+    text = value.strip()
+    if (not text or len(text) > 128 or text in (".", "..")
+            or any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() or ch == "/" for ch in text)):
+        raise argparse.ArgumentTypeError("请输入 1–128 个字符且不含空白、控制字符或 / 的路径参数")
+    return text
+
+
+def write_number_token(value):
+    text = value.strip()
+    if not re.fullmatch(r"\d{1,18}(?:\.\d{1,6})?", text):
+        raise argparse.ArgumentTypeError("请输入非负数值")
+    return text
+
+
+def write_query_type(kind):
+    if kind == "boolean":
+        return boolean_value
+    if kind == "integer":
+        return int64_value
+    if kind == "number":
+        return write_number_token
+    return single_line(256)
+
+
+def add_paging(p):
+    p.add_argument("--page", type=non_negative_int, help="页码，从 0 开始；不传用服务默认值")
+    p.add_argument("--size", type=page_size, help="每页条数 1–200；不传用服务默认值")
+    p.add_argument("--sort", action="append", type=single_line(128), metavar="FIELD,ASC|DESC",
+                   help="排序条件，可重复；例如 audit.createdTime,desc")
+
+
+def add_monitor_filters(p):
+    p.add_argument("--keyword", type=single_line(128), help="全字段关键词；是否模糊匹配以服务端为准")
+    p.add_argument("--type", choices=MONITOR_TYPES, help="关键词限定的字段类型")
+    p.add_argument("--task-status", choices=TASK_STATUSES, help="任务状态筛选值")
+    p.add_argument("--created-time-from", type=single_line(64), help="任务创建时间起（ISO 8601）")
+    p.add_argument("--created-time-to", type=single_line(64), help="任务创建时间止（ISO 8601）")
+
+
+def add_order_filters(p):
+    p.add_argument("--status", choices=ORDER_STATUSES, help="状态单选")
+    p.add_argument("--statuses", action="append", choices=ORDER_STATUSES, help="状态多选，可重复")
+    p.add_argument("--port-of-loading", type=single_line(128), help="起运港（中英文或五字码，模糊）")
+    p.add_argument("--port-of-discharge", type=single_line(128), help="目的港（中英文或五字码，模糊）")
+    p.add_argument("--etd-start", type=single_line(64), help="ETD 起（ISO 8601）")
+    p.add_argument("--etd-end", type=single_line(64), help="ETD 止（ISO 8601）")
+    p.add_argument("--created-time-start", type=single_line(32), help="创建时间起（毫秒时间戳）")
+    p.add_argument("--created-time-end", type=single_line(32), help="创建时间止（毫秒时间戳）")
+    p.add_argument("--order-number", type=single_line(128), help="订舱单号（模糊）")
+    p.add_argument("--po-number", type=single_line(128), help="PO 号（模糊）")
+    p.add_argument("--so-number", type=single_line(128), help="SO 号（模糊）")
+    p.add_argument("--forwarder-id", type=int64_value, help="订舱货代 ID（精确）")
+    p.add_argument("--forwarder-email", type=single_line(128), help="货代邮箱（模糊）")
+    p.add_argument("--requirement-no", type=single_line(128), help="关联需求号（模糊）")
+    p.add_argument("--carrier-name", type=single_line(128), help="船公司名称（模糊）")
+    p.add_argument("--cy-cutoff-start", type=single_line(64), help="截关时间起")
+    p.add_argument("--cy-cutoff-end", type=single_line(64), help="截关时间止")
+    p.add_argument("--responsible-person", type=single_line(128), help="负责人（模糊）")
+    p.add_argument("--shipper-country-code", type=single_line(16), help="发货方国家编码（ISO2，精确）")
+    p.add_argument("--shipper-continent-name", type=single_line(64), help="发货方大洲名称（精确）")
+    p.add_argument("--consignee-country-code", type=single_line(16), help="收货方国家编码（ISO2，精确）")
+    p.add_argument("--consignee-continent-name", type=single_line(64), help="收货方大洲名称（精确）")
+    p.add_argument("--branch", type=single_line(128), help="独立分支机构（精确）")
+
+
+def add_booking_order_ids(p):
+    p.add_argument("--booking-order-ids", type=int64_list, action="append", required=True,
+                   metavar="ID[,ID...]", help="订舱单 ID，可用逗号分隔或重复传入")
+
+
+def add_shipment_pair(p):
+    p.add_argument("--shipment-id", type=int64_value,
+                   help="运单 ID；与 --booking-order-id 同时传时以运单 ID 为准")
+    p.add_argument("--booking-order-id", type=int64_value,
+                   help="订舱单 ID；服务端按其关联运单查询")
+
+
+def add_mail_filters(p):
+    p.add_argument("--keyword", type=single_line(128), help="关键词（服务端模糊匹配）")
+    p.add_argument("--receive-time-start", type=single_line(64), help="收件时间起（ISO 8601）")
+    p.add_argument("--receive-time-end", type=single_line(64), help="收件时间止（ISO 8601）")
+    p.add_argument("--ai-confidence-level", type=single_line(32), help="AI 置信度等级，实测值如 HIGH")
+    p.add_argument("--processing-status", type=single_line(32),
+                   help="处理状态，实测值如 PENDING/CREATED/IGNORED")
+    p.add_argument("--sender-email", type=single_line(128), help="发件人邮箱（模糊）")
+
+
+def add_write_parser(commands, spec):
+    name = spec["command"]
+    summary = spec.get("summary") or name
+    notes = [f"{spec['method']} {spec['path']}"]
+    notes.append("高危写操作：需 --confirm 且 --force" if spec.get("force") else "写操作：需 --confirm")
+    if spec.get("integration"):
+        notes.append("集成/内部/演示类接口，仅在用户明确要求时使用")
+    notes.append("执行前须向用户确认目标对象与请求体")
+    p = commands.add_parser(
+        name, help=f"{summary}（{spec['method']} {spec['path']}）",
+        description="；".join(notes) + "。")
+    for item in spec.get("pathParams", []):
+        flag = "--" + kebab_name(item["n"])
+        kind = item.get("t")
+        if kind == "integer":
+            p.add_argument(flag, dest=arg_dest(item["n"]), type=int64_value, required=True,
+                           metavar="INT", help=f"路径参数 {item['n']}（非负整数，必填）")
+        elif kind == "number":
+            p.add_argument(flag, dest=arg_dest(item["n"]), type=write_number_token, required=True,
+                           metavar="NUM", help=f"路径参数 {item['n']}（非负数值，必填）")
+        else:
+            p.add_argument(flag, dest=arg_dest(item["n"]), type=write_path_token, required=True,
+                           metavar="TEXT", help=f"路径参数 {item['n']}（1–128 位文本，必填）")
+    for item in spec.get("queryParams", []):
+        flag = "--" + kebab_name(item["n"])
+        kind = item.get("t")
+        required = bool(item.get("required"))
+        help_text = "查询参数 " + item["n"]
+        if item.get("d"):
+            help_text = f"{help_text}：{item['d']}"
+        if required:
+            help_text += "（必填）"
+        options = {"dest": arg_dest(item["n"]), "type": write_query_type(kind),
+                   "required": required, "help": help_text}
+        if kind == "boolean":
+            options["metavar"] = "true|false"
+        p.add_argument(flag, **options)
+    for item in spec.get("headers", []):
+        flag = "--" + kebab_name(item["n"])
+        required = bool(item.get("required"))
+        p.add_argument(flag, dest=arg_dest(item["n"]), type=single_line(256), required=required,
+                       help=f"请求头 {item['n']}" + ("（必填）" if required else ""))
+    body = spec.get("body") or {"kind": "none"}
+    kind = body.get("kind", "none")
+    if kind == "json":
+        if body.get("schema"):
+            hint = f"（{body['schema']} 顶层字段）"
+        elif body.get("type") == "array":
+            item = body.get("items") or {}
+            hint = f"（JSON 数组，元素为 {item['schema']}）" if item.get("schema") else "（JSON 数组）"
+        else:
+            hint = "（JSON 对象）"
+        p.add_argument("--file", help=f"请求体 JSON 文件路径{hint}")
+        p.add_argument("--json", dest="payload_json", help="请求体 JSON 字符串，与 --file 二选一")
+    elif kind == "xml":
+        p.add_argument("--file", help=f"请求体 XML 文件路径（{body.get('schema', 'XML 文本')}）")
+        p.add_argument("--json", dest="payload_json", help="请求体 XML 文本字符串，与 --file 二选一")
+    p.add_argument("--confirm", action="store_true", help="确认向 UAT 写入数据，必传否则不发请求")
+    if spec.get("force"):
+        p.add_argument("--force", action="store_true", help="高危写操作二次确认，必传否则不发请求")
+    return p
+
+
+def parser():
+    p = argparse.ArgumentParser(
+        description="JusGo UAT 订舱协同 CLI（50 个只读查询 + 158 个写命令；写命令均需 --confirm，高危另需 --force）")
+    commands = p.add_subparsers(dest="command", required=True)
+
+    e = commands.add_parser("entity-search", help="订舱主体分页查询")
+    e.add_argument("--keyword", type=single_line(128), help="关键词（服务端模糊匹配）")
+    e.add_argument("--status", choices=ENTITY_STATUSES, help="状态筛选")
+    e.add_argument("--booking-method", choices=BOOKING_METHODS, help="订舱方式筛选")
+    add_paging(e)
+
+    d = commands.add_parser("entity-dropdown", help="订舱主体下拉数据源")
+    d.add_argument("--keyword", type=single_line(128), help="关键词（服务端模糊匹配）")
+    d.add_argument("--status", choices=ENTITY_STATUSES, help="状态筛选")
+    d.add_argument("--booking-method", choices=BOOKING_METHODS, help="订舱方式筛选")
+
+    m = commands.add_parser("entity-match", help="按代码、船东、订舱方式匹配订舱主体（三项必填）")
+    m.add_argument("--code", type=single_line(128), required=True, help="订舱主体代码")
+    m.add_argument("--carrier-code", type=single_line(128), required=True, help="船东代码")
+    m.add_argument("--booking-method", choices=BOOKING_METHODS, required=True, help="订舱方式")
+
+    r = commands.add_parser("result-search", help="订舱结果分页查询")
+    r.add_argument("--keyword", type=single_line(128), help="全字段关键词")
+    r.add_argument("--type", choices=RESULT_TYPES, help="关键词限定的字段类型")
+    r.add_argument("--booking-method", choices=BOOKING_METHODS, help="订舱方式筛选")
+    r.add_argument("--internal-status", choices=TASK_STATUSES, help="任务内部状态筛选")
+    r.add_argument("--created-time-from", type=single_line(64), help="创建时间起（ISO 8601）")
+    r.add_argument("--created-time-to", type=single_line(64), help="创建时间止（ISO 8601）")
+    add_paging(r)
+
+    s = commands.add_parser("supplier-search", help="订舱供应商分页查询")
+    s.add_argument("--entity-type", choices=SUPPLIER_TYPES, help="供应商类型")
+    s.add_argument("--name", type=single_line(128), help="供应商名称")
+    s.add_argument("--code", type=single_line(64), help="供应商代码")
+    s.add_argument("--country", type=single_line(64), help="国家/地区代码")
+    s.add_argument("--state", type=single_line(64), help="州/省")
+    s.add_argument("--city", type=single_line(64), help="城市")
+    s.add_argument("--contact", type=single_line(128), help="联系人")
+    s.add_argument("--email", type=single_line(128), help="邮箱")
+    add_paging(s)
+
+    ts = commands.add_parser("task-statistics", help="订舱任务统计概览")
+    add_monitor_filters(ts)
+
+    tm = commands.add_parser("task-monitor-search", help="订舱任务监控看板分页查询")
+    add_monitor_filters(tm)
+    add_paging(tm)
+
+    ec = commands.add_parser("email-config-search", help="邮件订舱配置分页查询")
+    ec.add_argument("--supplier-type", type=single_line(64), help="供应商类型")
+    ec.add_argument("--supplier-keyword", type=single_line(128), help="供应商关键词")
+    ec.add_argument("--site", type=single_line(64), help="站点")
+    ec.add_argument("--enabled", type=boolean_value, metavar="true|false", help="是否启用")
+    add_paging(ec)
+
+    o = commands.add_parser("order-search", help="订舱单分页查询")
+    add_order_filters(o)
+    add_paging(o)
+
+    oc = commands.add_parser(
+        "order-create", help="创建订舱单（写操作，需 --confirm；默认创建草稿）")
+    oc.add_argument("--file", help="请求体 JSON 文件路径（BookingOrderDTO 字段）")
+    oc.add_argument("--json", dest="payload_json", help="请求体 JSON 字符串，与 --file 二选一")
+    oc.add_argument("--submit", action="store_true", help="创建后直接提交（默认仅创建草稿）")
+    oc.add_argument("--confirm", action="store_true", help="确认向 UAT 写入数据，必传否则不发请求")
+
+    od = commands.add_parser("order-detail", help="按订舱单 ID 查详情")
+    od.add_argument("--id", type=int64_value, required=True, help="订舱单 ID")
+
+    osc = commands.add_parser("order-status-count", help="按筛选条件统计各状态订舱单数量")
+    add_order_filters(osc)
+
+    commands.add_parser("order-statistics", help="订舱单统计概览")
+
+    oru = commands.add_parser("order-recent-updated", help="最近更新订舱单")
+    oru.add_argument("--date", type=date_value, metavar="YYYY-MM-DD", help="日期筛选")
+    oru.add_argument("--limit", type=page_size, help="返回条数 1–200")
+
+    osp = commands.add_parser("order-schedule-prefill", help="按船期方案编码查询订舱单预填数据")
+    osp.add_argument("--solution-code", type=single_line(128), required=True, help="船期方案编码")
+
+    rl = commands.add_parser("receipt-list", help="订舱回执列表（按货代分组）")
+    rl.add_argument("--booking-order-id", type=int64_value, required=True, help="订舱单 ID")
+    rl.add_argument("--receipt-type", choices=RECEIPT_TYPES, help="回执类型")
+
+    rc = commands.add_parser("receipt-count", help="订舱回执数量")
+    rc.add_argument("--booking-order-id", type=int64_value, required=True, help="订舱单 ID")
+
+    rd = commands.add_parser("receipt-detail", help="订舱回执详情")
+    rd.add_argument("--booking-order-id", type=int64_value, required=True, help="订舱单 ID")
+    rd.add_argument("--receipt-id", type=int64_value, required=True, help="回执 ID")
+
+    ps = commands.add_parser("progress-statistics", help="多个订舱单的运输进度统计")
+    add_booking_order_ids(ps)
+
+    pb = commands.add_parser("progress-batch", help="多个订舱单的运输进度批量查询")
+    add_booking_order_ids(pb)
+
+    po = commands.add_parser("progress-order", help="单个订舱单的运输进度")
+    po.add_argument("--booking-order-id", type=int64_value, required=True, help="订舱单 ID")
+
+    pv = commands.add_parser("progress-overview", help="按业务实体查运输节点进度概览")
+    pv.add_argument("--biz-type", type=path_token, required=True, help="业务类型，如 SHIPMENT")
+    pv.add_argument("--biz-id", type=int64_value, required=True, help="业务实体 ID（如运单 ID）")
+
+    br = commands.add_parser("booking-result", help="查询订舱结果（--shipment-id 或 --booking-order-id 至少传一项）")
+    br.add_argument("--shipment-id", type=int64_value,
+                    help="运单 ID；与 --booking-order-id 同时传时以运单 ID 为准")
+    br.add_argument("--booking-order-id", type=int64_value,
+                    help="订舱单 ID；服务端按其关联运单查询")
+
+    sd = commands.add_parser("shipment-detail", help="按运单或订舱单查运单详情")
+    add_shipment_pair(sd)
+
+    sfd = commands.add_parser("shipment-full-detail", help="按运单或订舱单查运单与订舱单聚合详情")
+    add_shipment_pair(sfd)
+
+    sl = commands.add_parser("shipment-list", help="运单分页查询")
+    sl.add_argument("--status", choices=SHIPMENT_STATUSES, help="运单状态筛选")
+    sl.add_argument("--forwarder-id", type=int64_value, help="货代 ID 筛选")
+    add_paging(sl)
+
+    commands.add_parser("shipment-routes", help="查询航线列表（起运港+目的港）")
+
+    sci = commands.add_parser("shipment-container-info", help="查询运单集装箱信息页")
+    add_shipment_pair(sci)
+    add_paging(sci)
+
+    spd = commands.add_parser("shipment-packing-details", help="查询运单实际装箱明细")
+    add_shipment_pair(spd)
+    spd.add_argument("--container-id", type=int64_value,
+                     help="指定集装箱 ID；不传则返回第一个集装箱的明细")
+    add_paging(spd)
+
+    ssv = commands.add_parser("shipment-si-vgm-search", help="SI/VGM 运单选择列表分页查询")
+    ssv.add_argument("--shipper-country-code", type=single_line(16), help="发货方国家编码（ISO2，精确）")
+    ssv.add_argument("--shipper-continent-name", type=single_line(64), help="发货方大洲名称（精确）")
+    ssv.add_argument("--consignee-country-code", type=single_line(16), help="收货方国家编码（ISO2，精确）")
+    ssv.add_argument("--consignee-continent-name", type=single_line(64), help="收货方大洲名称（精确）")
+    ssv.add_argument("--branch", type=single_line(128), help="独立分支机构（精确）")
+    ssv.add_argument("--keyword", type=single_line(128), help="关键字：运单号/SO号/柜号/收货人（模糊）")
+    ssv.add_argument("--consignee-name", type=single_line(128), help="收货人（精确）")
+    ssv.add_argument("--pol", type=single_line(128), help="起运港（模糊）")
+    ssv.add_argument("--pod", type=single_line(128), help="目的港（模糊）")
+    ssv.add_argument("--vessel-voyage", type=single_line(128), help="船名航次（模糊）")
+    ssv.add_argument("--so-number", type=single_line(128), help="SO 号（模糊）")
+    ssv.add_argument("--mbl-number", type=single_line(128), help="MBL 号（模糊）")
+    ssv.add_argument("--booking-number", type=single_line(128), help="订舱需求单号（模糊）")
+    ssv.add_argument("--si-cutoff-start", type=single_line(64), help="SI 截止时间起（含）")
+    ssv.add_argument("--si-cutoff-end", type=single_line(64), help="SI 截止时间止（含）")
+    ssv.add_argument("--vgm-cutoff-start", type=single_line(64), help="VGM 截止时间起（含）")
+    ssv.add_argument("--vgm-cutoff-end", type=single_line(64), help="VGM 截止时间止（含）")
+    ssv.add_argument("--checked-shipment-numbers", action="append", type=single_line(128),
+                     metavar="NO", help="已勾选运单号，可重复传入")
+    add_paging(ssv)
+
+    sds = commands.add_parser("shipment-document-search", help="单证管理运单列表分页查询")
+    sds.add_argument("--shipment-number", type=single_line(128), help="运单号")
+    sds.add_argument("--booking-number", type=single_line(128), help="订舱单号")
+    sds.add_argument("--pol", type=single_line(128), help="起运港")
+    sds.add_argument("--pod", type=single_line(128), help="目的港")
+    sds.add_argument("--update-time-start", type=single_line(64), help="更新时间起")
+    sds.add_argument("--update-time-end", type=single_line(64), help="更新时间止")
+    sds.add_argument("--stage", type=single_line(64), help="单证阶段")
+    sds.add_argument("--alert-level", type=single_line(64), help="预警等级")
+    add_paging(sds)
+
+    sns = commands.add_parser("shipment-node-search", help="运单动态追踪节点分页查询")
+    sns.add_argument("--booking-number", type=single_line(128), help="订单号（模糊）")
+    sns.add_argument("--port-of-loading", type=single_line(128), help="起运港（模糊）")
+    sns.add_argument("--port-of-discharge", type=single_line(128), help="目的港（模糊）")
+    sns.add_argument("--etd-start", type=single_line(64), help="ETD 起")
+    sns.add_argument("--etd-end", type=single_line(64), help="ETD 止")
+    sns.add_argument("--eta-start", type=single_line(64), help="ETA 起")
+    sns.add_argument("--eta-end", type=single_line(64), help="ETA 止")
+    sns.add_argument("--atd-start", type=single_line(64), help="ATD 起")
+    sns.add_argument("--atd-end", type=single_line(64), help="ATD 止")
+    sns.add_argument("--ata-start", type=single_line(64), help="ATA 起")
+    sns.add_argument("--ata-end", type=single_line(64), help="ATA 止")
+    sns.add_argument("--update-time-start", type=single_line(64), help="更新时间起")
+    sns.add_argument("--update-time-end", type=single_line(64), help="更新时间止")
+    add_paging(sns)
+
+    oor = commands.add_parser("open-order-review", help="OpenAPI 订舱单复核查询")
+    oor.add_argument("--id", type=int64_value, required=True, help="订舱单 ID")
+
+    bn = commands.add_parser("node-search", help="业务节点实例分页查询")
+    bn.add_argument("--biz-type", type=single_line(64), help="业务类型，如 BOOKING/SHIPMENT")
+    bn.add_argument("--biz-id", type=int64_value, help="业务实体 ID")
+    bn.add_argument("--node-code", type=single_line(128), help="节点编码（模糊）")
+    bn.add_argument("--node-name", type=single_line(128), help="节点名称（模糊）")
+    bn.add_argument("--node-category", type=single_line(64), help="节点类别（精确）")
+    bn.add_argument("--node-status", type=single_line(64), help="节点状态（单选）")
+    bn.add_argument("--node-statuses", action="append", type=single_line(64), help="节点状态（多选），可重复")
+    bn.add_argument("--is-mandatory", type=boolean_value, metavar="true|false", help="是否强制节点")
+    bn.add_argument("--planned-time-start", type=single_line(64), help="计划时间起（ISO 8601）")
+    bn.add_argument("--planned-time-end", type=single_line(64), help="计划时间止（ISO 8601）")
+    bn.add_argument("--actual-time-start", type=single_line(64), help="实际时间起（ISO 8601）")
+    bn.add_argument("--actual-time-end", type=single_line(64), help="实际时间止（ISO 8601）")
+    bn.add_argument("--operator-user-name", type=single_line(128), help="操作人名称（模糊）")
+    bn.add_argument("--created-time-start", type=single_line(64), help="创建时间起（ISO 8601）")
+    bn.add_argument("--created-time-end", type=single_line(64), help="创建时间止（ISO 8601）")
+    add_paging(bn)
+
+    na = commands.add_parser("node-alerts", help="查询带预警的业务节点")
+    na.add_argument("--shipment-id", type=int64_value, help="运单 ID")
+    na.add_argument("--booking-order-id", type=int64_value, help="订舱单 ID")
+    na.add_argument("--biz-type", type=single_line(64), help="业务类型")
+
+    nl = commands.add_parser("node-operation-logs", help="业务节点操作日志")
+    nl.add_argument("--biz-type", type=path_token, required=True, help="业务类型，如 BOOKING")
+    nl.add_argument("--biz-id", type=int64_value, required=True, help="业务实体 ID")
+    nl.add_argument("--node-code", type=path_token, required=True, help="节点编码")
+
+    en = commands.add_parser("exception-nodes", help="查询业务实体的异常节点")
+    en.add_argument("--biz-type", type=path_token, required=True, help="业务类型，如 SHIPMENT")
+    en.add_argument("--biz-id", type=int64_value, required=True, help="业务实体 ID（如运单 ID）")
+
+    es = commands.add_parser("exception-suggestions", help="查询异常节点处理建议")
+    es.add_argument("--biz-type", type=path_token, required=True, help="业务类型，如 SHIPMENT")
+    es.add_argument("--biz-id", type=int64_value, required=True, help="业务实体 ID（如运单 ID）")
+    es.add_argument("--node-code", type=path_token, required=True, help="节点编码")
+
+    nd = commands.add_parser("node-definition-search", help="业务节点定义分页查询")
+    nd.add_argument("--cargo-type", type=single_line(64), help="货物类型")
+    nd.add_argument("--is-active", type=boolean_value, metavar="true|false", help="是否激活")
+    nd.add_argument("--node-code", type=single_line(128), help="节点代码（模糊）")
+    nd.add_argument("--node-name", type=single_line(128), help="节点名称（模糊）")
+    nd.add_argument("--node-name-en", type=single_line(128), help="英文节点名称（模糊）")
+    nd.add_argument("--node-category", type=single_line(64), help="节点类别（精确）")
+    nd.add_argument("--applicable-stage", type=single_line(64), help="适用阶段（精确）")
+    nd.add_argument("--is-mandatory", type=boolean_value, metavar="true|false", help="是否强制节点")
+    add_paging(nd)
+
+    commands.add_parser("node-definition-statistics", help="业务节点定义配置统计")
+
+    ndd = commands.add_parser("node-definition-detail", help="按节点定义 ID 查详情")
+    ndd.add_argument("--node-def-id", type=int64_value, required=True, help="业务节点定义 ID")
+
+    fw = commands.add_parser("forwarder-search", help="货代公司分页查询")
+    fw.add_argument("--company-name", type=single_line(128), help="公司名称（模糊）")
+    fw.add_argument("--contact-person", type=single_line(128), help="联系人（模糊）")
+    fw.add_argument("--contact-phone", type=single_line(64), help="联系电话（模糊）")
+    fw.add_argument("--email", type=single_line(128), help="邮箱地址（模糊）")
+    fw.add_argument("--keyword", type=single_line(128), help="关键字（模糊）")
+    fw.add_argument("--company-type", choices=FORWARDER_COMPANY_TYPES, help="公司类型")
+    fw.add_argument("--collaboration-mode", choices=COLLABORATION_MODES, help="协作方式")
+    add_paging(fw)
+
+    fdetail = commands.add_parser("forwarder-detail", help="按货代公司 ID 查详情")
+    fdetail.add_argument("--id", type=int64_value, required=True, help="货代公司 ID")
+
+    fbe = commands.add_parser("forwarder-detail-by-email", help="按邮箱查货代公司详情")
+    fbe.add_argument("--email", type=single_line(128), required=True, help="邮箱地址")
+
+    fce = commands.add_parser("forwarder-common-emails", help="货代常用邮箱列表")
+    fce.add_argument("--company-type", choices=FORWARDER_COMPANY_TYPES, required=True, help="公司类型")
+    fce.add_argument("--limit", type=page_size, help="返回条数 1–200，不传用服务默认值 10")
+
+    mrs = commands.add_parser("mail-record-search", help="邮件解析记录分页查询")
+    add_mail_filters(mrs)
+    add_paging(mrs)
+
+    msc = commands.add_parser("mail-record-status-count", help="邮件解析记录各状态数量统计")
+    add_mail_filters(msc)
+
+    mrd = commands.add_parser("mail-record-detail", help="按邮件解析记录 ID 查详情")
+    mrd.add_argument("--id", type=int64_value, required=True, help="邮件解析记录 ID")
+
+    mrb = commands.add_parser("mail-record-booking-order", help="按邮件解析记录 ID 取订舱单")
+    mrb.add_argument("--id", type=int64_value, required=True, help="邮件解析记录 ID")
+
+    tkl = commands.add_parser("trucking-order-list", help="按运单或订舱单查派车单列表")
+    add_shipment_pair(tkl)
+
+    it = commands.add_parser("import-task-detail", help="按任务 ID 查导入任务状态")
+    it.add_argument("--id", type=int64_value, required=True, help="导入任务 ID")
+
+    for spec in WRITE_COMMANDS.values():
+        add_write_parser(commands, spec)
+    return p
+
+
+def compact(body):
+    return {key: value for key, value in body.items() if value is not None}
+
+
+def paging_query(args):
+    pairs = [("page", args.page), ("size", args.size)]
+    query = [(key, str(value)) for key, value in pairs if value is not None]
+    for value in (getattr(args, "sort", None) or []):
+        query.append(("sort", value))
+    return query
+
+
+def query_pairs(items):
+    return [(key, str(value)) for key, value in items if value is not None]
+
+
+def flatten_ids(groups):
+    return [item for group in groups for item in group]
+
+
+def shipment_pair_query(args):
+    if args.shipment_id is None and args.booking_order_id is None:
+        raise Failure(2, "MISSING_PARAM", "请传入 --shipment-id 或 --booking-order-id 至少一项")
+    return query_pairs([("shipmentId", args.shipment_id),
+                        ("bookingOrderId", args.booking_order_id)])
+
+
+def mail_body(args):
+    return compact({
+        "keyword": args.keyword, "receiveTimeStart": args.receive_time_start,
+        "receiveTimeEnd": args.receive_time_end, "aiConfidenceLevel": args.ai_confidence_level,
+        "processingStatus": args.processing_status, "senderEmail": args.sender_email,
+    })
+
+
+def order_body(args):
+    return compact({
+        "status": args.status, "statuses": args.statuses,
+        "portOfLoading": args.port_of_loading, "portOfDischarge": args.port_of_discharge,
+        "etdStart": args.etd_start, "etdEnd": args.etd_end,
+        "createdTimeStart": args.created_time_start, "createdTimeEnd": args.created_time_end,
+        "orderNumber": args.order_number, "poNumber": args.po_number, "soNumber": args.so_number,
+        "forwarderId": args.forwarder_id, "forwarderEmail": args.forwarder_email,
+        "requirementNo": args.requirement_no, "carrierName": args.carrier_name,
+        "cyCutoffStart": args.cy_cutoff_start, "cyCutoffEnd": args.cy_cutoff_end,
+        "responsiblePerson": args.responsible_person,
+        "shipperCountryCode": args.shipper_country_code,
+        "shipperContinentName": args.shipper_continent_name,
+        "consigneeCountryCode": args.consignee_country_code,
+        "consigneeContinentName": args.consignee_continent_name,
+        "branch": args.branch,
+    })
+
+
+def order_create_payload_type_ok(value, expected):
+    if value is None:
+        return True
+    if expected == "string":
+        return isinstance(value, str)
+    if expected == "integer":
+        return type(value) is int
+    if expected == "number":
+        return type(value) in (int, float)
+    if expected == "boolean":
+        return type(value) is bool
+    if expected == "array":
+        return isinstance(value, list)
+    return isinstance(value, dict)
+
+
+def order_create_body(args):
+    if not args.confirm:
+        raise Failure(2, "CONFIRM_REQUIRED",
+                      "创建订舱单会写入 UAT 真实数据；确认请求体后请加 --confirm 再执行")
+    if bool(args.file) == (args.payload_json is not None):
+        raise Failure(2, "MISSING_PAYLOAD",
+                      "请通过 --file 或 --json 传入请求体，二选一且不能同时传入")
+    if args.file:
+        path = Path(args.file).expanduser()
+        try:
+            if path.stat().st_size > MAX_PAYLOAD:
+                raise Failure(2, "PAYLOAD_TOO_LARGE", "请求体文件超过 1 MiB")
+            raw = path.read_text(encoding="utf-8")
+        except Failure:
+            raise
+        except (OSError, UnicodeDecodeError):
+            raise Failure(2, "PAYLOAD_READ_FAILED", "无法读取请求体文件；请检查路径与 UTF-8 编码") from None
+    else:
+        raw = args.payload_json
+    try:
+        body = json.loads(raw, parse_constant=reject_constant)
+    except (ValueError, RecursionError):
+        raise Failure(2, "INVALID_PAYLOAD", "请求体不是合法 JSON") from None
+    if not isinstance(body, dict):
+        raise Failure(2, "INVALID_PAYLOAD", "请求体须为 JSON 对象")
+    if not body:
+        raise Failure(2, "EMPTY_PAYLOAD", "请求体不能为空对象")
+    unknown = sorted(key for key in body if key not in ORDER_CREATE_FIELD_TYPES)
+    if unknown:
+        shown = "、".join(unknown[:5]) + (" 等" if len(unknown) > 5 else "")
+        raise Failure(2, "UNKNOWN_FIELD", f"不支持的字段：{shown}")
+    for key, value in body.items():
+        expected = ORDER_CREATE_FIELD_TYPES[key]
+        if not order_create_payload_type_ok(value, expected):
+            raise Failure(2, "INVALID_FIELD_TYPE", f"字段 {key} 类型应为 {expected}")
+    if body.get("submit") is True and not args.submit:
+        raise Failure(2, "SUBMIT_FLAG_REQUIRED",
+                      "请求体中 submit 为 true；如确认直接提交请同时传 --submit")
+    body["submit"] = bool(args.submit)
+    return body
+
+
+def payload_object_failure(body, fields, required, label):
+    unknown = sorted(key for key in body if key not in fields)
+    if unknown:
+        shown = "、".join(unknown[:5]) + (" 等" if len(unknown) > 5 else "")
+        return Failure(2, "UNKNOWN_FIELD", f"{label}不支持的字段：{shown}")
+    missing = [key for key in required if body.get(key) is None]
+    if missing:
+        shown = "、".join(missing[:5]) + (" 等" if len(missing) > 5 else "")
+        return Failure(2, "MISSING_FIELD", f"{label}缺少必填字段：{shown}")
+    for key, value in body.items():
+        expected = fields[key]
+        if not order_create_payload_type_ok(value, expected):
+            return Failure(2, "INVALID_FIELD_TYPE", f"{label}字段 {key} 类型应为 {expected}")
+    return None
+
+
+def read_payload_text(args):
+    if bool(args.file) == (args.payload_json is not None):
+        raise Failure(2, "MISSING_PAYLOAD",
+                      "请通过 --file 或 --json 传入请求体，二选一且不能同时传入")
+    if args.file:
+        path = Path(args.file).expanduser()
+        try:
+            if path.stat().st_size > MAX_PAYLOAD:
+                raise Failure(2, "PAYLOAD_TOO_LARGE", "请求体文件超过 1 MiB")
+            return path.read_text(encoding="utf-8")
+        except Failure:
+            raise
+        except (OSError, UnicodeDecodeError):
+            raise Failure(2, "PAYLOAD_READ_FAILED", "无法读取请求体文件；请检查路径与 UTF-8 编码") from None
+    raw = args.payload_json
+    if len(raw.encode("utf-8")) > MAX_PAYLOAD:
+        raise Failure(2, "PAYLOAD_TOO_LARGE", "请求体超过 1 MiB")
+    return raw
+
+
+def write_xml_body(args):
+    text = read_payload_text(args)
+    if not text.strip():
+        raise Failure(2, "EMPTY_PAYLOAD", "请求体不能为空")
+    return RawBody(text.encode("utf-8"), "application/xml")
+
+
+def write_json_body(args, body_spec):
+    raw = read_payload_text(args)
+    try:
+        body = json.loads(raw, parse_constant=reject_constant)
+    except (ValueError, RecursionError):
+        raise Failure(2, "INVALID_PAYLOAD", "请求体不是合法 JSON") from None
+    if body_spec.get("type") == "array":
+        if not isinstance(body, list):
+            raise Failure(2, "INVALID_PAYLOAD", "请求体须为 JSON 数组")
+        if not body:
+            raise Failure(2, "EMPTY_PAYLOAD", "请求体数组不能为空")
+        items = body_spec.get("items") or {}
+        schema = WRITE_SCHEMAS.get(items.get("schema")) if items.get("schema") else None
+        for index, item in enumerate(body, start=1):
+            label = f"第 {index} 个数组元素"
+            if items.get("schema"):
+                if not isinstance(item, dict):
+                    raise Failure(2, "INVALID_PAYLOAD", f"{label}须为 JSON 对象")
+                failure = payload_object_failure(item, (schema or {}).get("fields") or {},
+                                                 (schema or {}).get("required") or [], label)
+                if failure:
+                    raise failure
+            elif items.get("type") == "integer":
+                if type(item) is not int or item < 0:
+                    raise Failure(2, "INVALID_FIELD_TYPE", f"{label}类型应为非负整数")
+            elif items.get("type") == "string" and not isinstance(item, str):
+                raise Failure(2, "INVALID_FIELD_TYPE", f"{label}类型应为 string")
+            elif items.get("type") == "boolean" and type(item) is not bool:
+                raise Failure(2, "INVALID_FIELD_TYPE", f"{label}类型应为 boolean")
+            elif items.get("type") == "number" and type(item) not in (int, float):
+                raise Failure(2, "INVALID_FIELD_TYPE", f"{label}类型应为 number")
+            elif items.get("type") == "object" and not isinstance(item, dict):
+                raise Failure(2, "INVALID_PAYLOAD", f"{label}须为 JSON 对象")
+        return body
+    if not isinstance(body, dict):
+        raise Failure(2, "INVALID_PAYLOAD", "请求体须为 JSON 对象")
+    if not body:
+        raise Failure(2, "EMPTY_PAYLOAD", "请求体不能为空对象")
+    if body_spec.get("schema"):
+        schema = WRITE_SCHEMAS.get(body_spec["schema"]) or {}
+        fields = schema.get("fields") or {}
+        required = schema.get("required") or []
+    else:
+        fields = body_spec.get("fields") or {}
+        required = body_spec.get("required") or []
+    failure = payload_object_failure(body, fields, required, "")
+    if failure:
+        raise failure
+    return body
+
+
+def write_body(spec, args):
+    body_spec = spec.get("body") or {"kind": "none"}
+    kind = body_spec.get("kind", "none")
+    if kind == "none":
+        return None
+    if kind == "xml":
+        return write_xml_body(args)
+    return write_json_body(args, body_spec)
+
+
+def write_target(args, spec):
+    name = spec["command"]
+    if not args.confirm:
+        raise Failure(2, "CONFIRM_REQUIRED",
+                      f"写命令 {name} 会向 UAT 写入真实数据；确认目标对象与请求体后请加 --confirm 再执行")
+    if spec.get("force") and not getattr(args, "force", False):
+        raise Failure(2, "FORCE_REQUIRED",
+                      f"高危写命令 {name}（{spec.get('summary') or ''}）须加 --force 二次确认后再执行")
+
+    def replace(match):
+        key = match.group(1)
+        value = getattr(args, arg_dest(key), None)
+        if value is None:
+            raise Failure(2, "MISSING_PARAM", f"缺少路径参数 --{kebab_name(key)}")
+        return quote(str(value), safe="")
+
+    path = re.sub(r"\{([A-Za-z0-9_]+)\}", replace, spec["path"])
+    if "{" in path:
+        raise Failure(2, "INVALID_REGISTRY", "写命令注册表路径模板无效")
+    query = []
+    for item in spec.get("queryParams", []):
+        value = getattr(args, arg_dest(item["n"]), None)
+        if value is None:
+            continue
+        if type(value) is bool:
+            value = "true" if value else "false"
+        query.append((item["n"], str(value)))
+    body = write_body(spec, args)
+    return "BOOKING_COLLAB", spec["method"], path, query, body, "raw"
+
+
+def write_extra_headers(args):
+    spec = WRITE_COMMANDS.get(args.command)
+    if not spec or not spec.get("headers"):
+        return {}
+    extra = {}
+    for item in spec["headers"]:
+        value = getattr(args, arg_dest(item["n"]), None)
+        if value is None:
+            raise Failure(2, "MISSING_PARAM", f"缺少请求头参数 --{kebab_name(item['n'])}")
+        extra[item["n"]] = value
+    return extra
+
+
+def target(args):
+    command = args.command
+    if command in WRITE_COMMANDS:
+        return write_target(args, WRITE_COMMANDS[command])
+    if command == "entity-search":
+        body = compact({"keyword": args.keyword, "status": args.status,
+                        "bookingMethod": args.booking_method})
+        return "BOOKING_AGENT", "POST", "/api/v1/booking-entities/search", paging_query(args), body, "page"
+    if command == "entity-dropdown":
+        body = compact({"keyword": args.keyword, "status": args.status,
+                        "bookingMethod": args.booking_method})
+        return "BOOKING_AGENT", "POST", "/api/v1/booking-entities/dropdown", [], body, "list"
+    if command == "entity-match":
+        query = [("code", args.code), ("carrierCode", args.carrier_code),
+                 ("bookingMethod", args.booking_method)]
+        return "BOOKING_AGENT", "GET", "/api/v1/booking-entities/match", query, None, "dict"
+    if command == "result-search":
+        body = compact({"keyword": args.keyword, "type": args.type,
+                        "bookingMethod": args.booking_method, "internalStatus": args.internal_status,
+                        "createdTimeFrom": args.created_time_from,
+                        "createdTimeTo": args.created_time_to})
+        return "BOOKING_AGENT", "POST", "/api/v1/booking-results/search", paging_query(args), body, "page"
+    if command == "supplier-search":
+        body = compact({"entityType": args.entity_type, "name": args.name, "code": args.code,
+                        "country": args.country, "state": args.state, "city": args.city,
+                        "contact": args.contact, "email": args.email})
+        return "BOOKING_AGENT", "POST", "/api/v1/booking-suppliers/search", paging_query(args), body, "page"
+    if command == "task-statistics":
+        body = compact({"keyword": args.keyword, "type": args.type, "taskStatus": args.task_status,
+                        "createdTimeFrom": args.created_time_from,
+                        "createdTimeTo": args.created_time_to})
+        return "BOOKING_AGENT", "POST", "/api/v1/booking-tasks/statistics", [], body, "dict"
+    if command == "task-monitor-search":
+        body = compact({"keyword": args.keyword, "type": args.type, "taskStatus": args.task_status,
+                        "createdTimeFrom": args.created_time_from,
+                        "createdTimeTo": args.created_time_to})
+        return "BOOKING_AGENT", "POST", "/api/v1/booking-tasks/monitor/search", paging_query(args), body, "page"
+    if command == "email-config-search":
+        body = compact({"supplierType": args.supplier_type, "supplierKeyword": args.supplier_keyword,
+                        "site": args.site, "enabled": args.enabled})
+        return "BOOKING_AGENT", "POST", "/api/v1/booking-email-configs/search", paging_query(args), body, "page"
+    if command == "order-search":
+        return "BOOKING_COLLAB", "POST", "/booking-orders/search", paging_query(args), order_body(args), "page"
+    if command == "order-create":
+        return "BOOKING_COLLAB", "POST", "/booking-orders/create", [], order_create_body(args), "int"
+    if command == "order-detail":
+        return "BOOKING_COLLAB", "GET", f"/booking-orders/{args.id}", [], None, "dict"
+    if command == "order-status-count":
+        return "BOOKING_COLLAB", "POST", "/booking-orders/status-count", [], order_body(args), "dict"
+    if command == "order-statistics":
+        return "BOOKING_COLLAB", "GET", "/booking-orders/statistics", [], None, "dict"
+    if command == "order-recent-updated":
+        query = query_pairs([("date", args.date), ("limit", args.limit)])
+        return "BOOKING_COLLAB", "GET", "/booking-orders/recent-updated", query, None, "page"
+    if command == "order-schedule-prefill":
+        query = [("solutionCode", args.solution_code)]
+        return "BOOKING_COLLAB", "GET", "/booking-orders/schedule-prefill", query, None, "dict"
+    if command == "receipt-list":
+        query = query_pairs([("receiptType", args.receipt_type)])
+        path = f"/booking-orders-receipt/{args.booking_order_id}/list"
+        return "BOOKING_COLLAB", "GET", path, query, None, "list"
+    if command == "receipt-count":
+        path = f"/booking-orders-receipt/{args.booking_order_id}/count"
+        return "BOOKING_COLLAB", "GET", path, [], None, "int"
+    if command == "receipt-detail":
+        path = f"/booking-orders-receipt/{args.booking_order_id}/{args.receipt_id}"
+        return "BOOKING_COLLAB", "GET", path, [], None, "dict"
+    if command in ("progress-statistics", "progress-batch"):
+        body = {"bookingOrderIds": flatten_ids(args.booking_order_ids)}
+        if command == "progress-statistics":
+            return ("BOOKING_COLLAB", "POST",
+                    "/tracking-progress/booking-orders/transport-progress/statistics", [], body, "dict")
+        return ("BOOKING_COLLAB", "POST",
+                "/tracking-progress/booking-orders/transport-progress/batch", [], body, "list")
+    if command == "progress-order":
+        path = f"/tracking-progress/booking-order/{args.booking_order_id}/transport-progress"
+        return "BOOKING_COLLAB", "GET", path, [], None, "dict"
+    if command == "booking-result":
+        return "BOOKING_COLLAB", "GET", "/shipments/booking-result", shipment_pair_query(args), None, "dict"
+    if command == "shipment-detail":
+        return "BOOKING_COLLAB", "GET", "/shipments/detail", shipment_pair_query(args), None, "dict"
+    if command == "shipment-full-detail":
+        return "BOOKING_COLLAB", "GET", "/shipments/full-detail", shipment_pair_query(args), None, "dict"
+    if command == "shipment-list":
+        query = query_pairs([("status", args.status), ("forwarderId", args.forwarder_id)]) + paging_query(args)
+        return "BOOKING_COLLAB", "GET", "/shipments/list", query, None, "page"
+    if command == "shipment-routes":
+        return "BOOKING_COLLAB", "GET", "/shipments/routes", [], None, "list"
+    if command == "shipment-container-info":
+        query = shipment_pair_query(args) + paging_query(args)
+        return "BOOKING_COLLAB", "GET", "/shipments/container-info", query, None, "dict"
+    if command == "shipment-packing-details":
+        query = (shipment_pair_query(args) + query_pairs([("containerId", args.container_id)])
+                 + paging_query(args))
+        return "BOOKING_COLLAB", "GET", "/shipments/packing-details", query, None, "dict"
+    if command == "shipment-si-vgm-search":
+        body = compact({
+            "shipperCountryCode": args.shipper_country_code,
+            "shipperContinentName": args.shipper_continent_name,
+            "consigneeCountryCode": args.consignee_country_code,
+            "consigneeContinentName": args.consignee_continent_name,
+            "branch": args.branch, "keyword": args.keyword, "consigneeName": args.consignee_name,
+            "pol": args.pol, "pod": args.pod, "vesselVoyage": args.vessel_voyage,
+            "soNumber": args.so_number, "mblNumber": args.mbl_number,
+            "bookingNumber": args.booking_number, "siCutOffStart": args.si_cutoff_start,
+            "siCutOffEnd": args.si_cutoff_end, "vgmCutOffStart": args.vgm_cutoff_start,
+            "vgmCutOffEnd": args.vgm_cutoff_end,
+            "checkedShipmentNumbers": args.checked_shipment_numbers,
+        })
+        return "BOOKING_COLLAB", "POST", "/shipments/si-vgm/search", paging_query(args), body, "page"
+    if command == "shipment-document-search":
+        body = compact({
+            "shipmentNumber": args.shipment_number, "bookingNumber": args.booking_number,
+            "pol": args.pol, "pod": args.pod, "updateTimeStart": args.update_time_start,
+            "updateTimeEnd": args.update_time_end, "stage": args.stage, "alertLevel": args.alert_level,
+        })
+        return "BOOKING_COLLAB", "POST", "/shipments/documents/search", paging_query(args), body, "page"
+    if command == "shipment-node-search":
+        body = compact({
+            "bookingNumber": args.booking_number, "portOfLoading": args.port_of_loading,
+            "portOfDischarge": args.port_of_discharge, "etdStart": args.etd_start,
+            "etdEnd": args.etd_end, "etaStart": args.eta_start, "etaEnd": args.eta_end,
+            "atdStart": args.atd_start, "atdEnd": args.atd_end, "ataStart": args.ata_start,
+            "ataEnd": args.ata_end, "updateTimeStart": args.update_time_start,
+            "updateTimeEnd": args.update_time_end,
+        })
+        return ("BOOKING_COLLAB", "POST", "/shipments/booking-nodes/search",
+                paging_query(args), body, "page")
+    if command == "mail-record-search":
+        return ("BOOKING_COLLAB", "POST", "/mail-analysis-records/page-search",
+                paging_query(args), mail_body(args), "page")
+    if command == "mail-record-status-count":
+        return "BOOKING_COLLAB", "POST", "/mail-analysis-records/status-count", [], mail_body(args), "dict"
+    if command == "mail-record-detail":
+        return "BOOKING_COLLAB", "GET", f"/mail-analysis-records/{args.id}", [], None, "dict"
+    if command == "mail-record-booking-order":
+        return "BOOKING_COLLAB", "GET", f"/mail-analysis-records/{args.id}/booking-order", [], None, "dict"
+    if command == "trucking-order-list":
+        return "BOOKING_COLLAB", "GET", "/trucking-orders/list", shipment_pair_query(args), None, "list"
+    if command == "progress-overview":
+        path = f"/tracking-progress/business-nodes/{args.biz_type}/{args.biz_id}/progress-overview"
+        return "BOOKING_COLLAB", "GET", path, [], None, "dict"
+    if command == "open-order-review":
+        return "BOOKING_COLLAB", "POST", "/open/booking-order/review", [], {"id": args.id}, "dict"
+    if command == "node-search":
+        body = compact({
+            "bizType": args.biz_type, "bizId": args.biz_id, "nodeCode": args.node_code,
+            "nodeName": args.node_name, "nodeCategory": args.node_category,
+            "nodeStatus": args.node_status, "nodeStatuses": args.node_statuses,
+            "isMandatory": args.is_mandatory, "plannedTimeStart": args.planned_time_start,
+            "plannedTimeEnd": args.planned_time_end, "actualTimeStart": args.actual_time_start,
+            "actualTimeEnd": args.actual_time_end, "operatorUserName": args.operator_user_name,
+            "createdTimeStart": args.created_time_start, "createdTimeEnd": args.created_time_end,
+        })
+        return "BOOKING_COLLAB", "POST", "/business-nodes/search", paging_query(args), body, "page"
+    if command == "node-alerts":
+        query = query_pairs([("shipmentId", args.shipment_id),
+                             ("bookingOrderId", args.booking_order_id), ("bizType", args.biz_type)])
+        return "BOOKING_COLLAB", "GET", "/business-nodes/nodes-with-alerts", query, None, "dict"
+    if command == "node-operation-logs":
+        path = f"/business-nodes/{args.biz_type}/{args.biz_id}/nodes/{args.node_code}/operation-logs"
+        return "BOOKING_COLLAB", "GET", path, [], None, "list"
+    if command == "exception-nodes":
+        path = f"/business-nodes/{args.biz_type}/{args.biz_id}/exception-nodes"
+        return "BOOKING_COLLAB", "GET", path, [], None, "list"
+    if command == "exception-suggestions":
+        path = f"/business-nodes/{args.biz_type}/{args.biz_id}/nodes/{args.node_code}/exception-suggestions"
+        return "BOOKING_COLLAB", "GET", path, [], None, "dict"
+    if command == "node-definition-search":
+        body = compact({
+            "cargoType": args.cargo_type, "isActive": args.is_active, "nodeCode": args.node_code,
+            "nodeName": args.node_name, "nodeNameEn": args.node_name_en,
+            "nodeCategory": args.node_category, "applicableStage": args.applicable_stage,
+            "isMandatory": args.is_mandatory,
+        })
+        return "BOOKING_COLLAB", "POST", "/business-node-definitions/search", paging_query(args), body, "page"
+    if command == "node-definition-statistics":
+        return "BOOKING_COLLAB", "GET", "/business-node-definitions/statistics", [], None, "dict"
+    if command == "node-definition-detail":
+        return "BOOKING_COLLAB", "GET", f"/business-node-definitions/{args.node_def_id}", [], None, "dict"
+    if command == "forwarder-search":
+        body = compact({
+            "companyName": args.company_name, "contactPerson": args.contact_person,
+            "contactPhone": args.contact_phone, "email": args.email, "keyword": args.keyword,
+            "companyType": args.company_type, "collaborationMode": args.collaboration_mode,
+        })
+        return "BOOKING_COLLAB", "POST", "/forwarder-companies/page-search", paging_query(args), body, "page"
+    if command == "forwarder-detail":
+        return "BOOKING_COLLAB", "GET", f"/forwarder-companies/detail/{args.id}", [], None, "dict"
+    if command == "forwarder-detail-by-email":
+        return ("BOOKING_COLLAB", "GET", "/forwarder-companies/detail/by-email",
+                [("email", args.email)], None, "dict")
+    if command == "forwarder-common-emails":
+        query = query_pairs([("limit", args.limit)])
+        path = f"/forwarder-companies/common-emails/{args.company_type}"
+        return "BOOKING_COLLAB", "GET", path, query, None, "strings"
+    if command == "import-task-detail":
+        return "BOOKING_COLLAB", "GET", f"/import-tasks/{args.id}", [], None, "dict"
+    raise ValueError(command)
+
+
+def connection():
+    try:
+        cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
+        env = cfg["environment"]
+        gateway = cfg["environments"][env]["gateway_base"].rstrip("/")
+        services = cfg["services"]
+        if (env != "uat" or gateway != TRUSTED_GATEWAY
+                or not isinstance(services, dict) or set(services) != set(TRUSTED_SERVICES)
+                or any(services[key] != value for key, value in TRUSTED_SERVICES.items())
+                or cfg["authorization_header"].lower() != "authorization"
+                or cfg["authorization_prefix"] != "Bearer "
+                or cfg["client_id"] != "jus_go"
+                or cfg["token_environment_variable"] != TOKEN_ENV):
+            raise ValueError
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        raise Failure(2, "INVALID_CONFIG", "连接配置缺失或不符合已确认的 UAT 配置") from None
+    token = os.environ.get(TOKEN_ENV, "").strip()
+    if not token:
+        raise Failure(2, "TOKEN_REQUIRED", f"请在宿主安全环境中配置 {TOKEN_ENV}")
+    if not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token):
+        raise Failure(2, "INVALID_TOKEN_FORMAT", "令牌格式无效；只配置原值，不附加 Bearer 前缀")
+    return ({key: f"{gateway}/{name}" for key, name in services.items()}, token, {
+        cfg["authorization_header"]: cfg["authorization_prefix"] + token,
+        "clientId": cfg["client_id"],
+        "Accept": "application/json",
+    })
+
+
+def http_failure(code):
+    if code == 401:
+        return Failure(3, "UNAUTHORIZED", "UAT 环境鉴权失败，请通过授权渠道核对令牌")
+    if code == 403:
+        return Failure(3, "FORBIDDEN", "UAT 环境请求被拒绝，请核对身份、环境和业务权限")
+    if 300 <= code < 400:
+        return Failure(5, "REDIRECT_BLOCKED", "服务返回重定向，已停止且未转发令牌")
+    return Failure(4, f"HTTP_{code}", "服务请求失败，不视为空结果")
+
+
+def invalid_response():
+    return Failure(5, "INVALID_RESPONSE", "响应结构不符合该查询接口合同")
+
+
+def valid_shape(obj, shape):
+    if shape == "page":
+        return (isinstance(obj, dict)
+                and isinstance(obj.get("content"), list)
+                and all(isinstance(item, dict) for item in obj["content"])
+                and type(obj.get("totalElements")) is int and obj["totalElements"] >= 0)
+    if shape == "list":
+        return isinstance(obj, list) and all(isinstance(item, dict) for item in obj)
+    if shape == "strings":
+        return isinstance(obj, list) and all(isinstance(item, str) for item in obj)
+    if shape == "int":
+        return type(obj) is int and obj >= 0
+    return shape == "dict" and isinstance(obj, dict)
+
+
+def interpret(obj, shape, token):
+    if isinstance(obj, dict) and "success" in obj:
+        if obj["success"] is False:
+            codes = (obj.get("errorCode"), obj.get("code"))
+            for code in (401, 403):
+                if code in codes or str(code) in codes:
+                    raise http_failure(code)
+            if "API_KEY_INVALID" in codes:
+                raise Failure(3, "UNAUTHORIZED", "UAT 环境鉴权失败，请核对 UAT API Key（生产 Key 在 UAT 无效）")
+            detail = str(obj.get("errorCode") or obj.get("code") or "")
+            message = str(obj.get("message") or "")[:200]
+            summary = f"{detail}: {message}".strip(": ") or "JusGo 返回业务失败，不视为空结果"
+            raise Failure(4, "BUSINESS_FAILURE", f"{summary}；不视为空结果")
+        if obj["success"] is not True:
+            raise invalid_response()
+        if "data" not in obj:
+            if shape == "raw":
+                return None
+            raise invalid_response()
+        obj = obj["data"]
+    if shape == "raw":
+        return obj
+    if not valid_shape(obj, shape):
+        raise invalid_response()
+    return obj
+
+
+def reject_constant(_):
+    raise ValueError("不接受非标准 JSON 数字")
+
+
+def request_data(method, url, body, headers):
+    data = None
+    if isinstance(body, RawBody):
+        headers = dict(headers, **{"Content-Type": body.content_type})
+        data = body.data
+    elif body is not None:
+        headers = dict(headers, **{"Content-Type": "application/json"})
+        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+    req = Request(url, data=data, headers=headers, method=method)
+    try:
+        with build_opener(NoRedirect()).open(req, timeout=30) as response:
+            if not 200 <= response.status < 300:
+                raise http_failure(response.status)
+            raw = response.read(MAX_RESPONSE + 1)
+    except HTTPError as exc:
+        exc.close()
+        raise http_failure(exc.code) from None
+    except (OSError, URLError, http.client.HTTPException):
+        raise Failure(5, "NETWORK_ERROR", "接口请求超时或连接失败；未自动重试") from None
+    if len(raw) > MAX_RESPONSE:
+        raise Failure(5, "RESPONSE_TOO_LARGE", "响应超过 16 MiB")
+    try:
+        return json.loads(raw, parse_constant=reject_constant)
+    except (ValueError, RecursionError):
+        raise invalid_response() from None
+
+
+def redact(value, token):
+    if isinstance(value, str):
+        return value.replace(token, "[REDACTED]") if token else value
+    if isinstance(value, list):
+        return [redact(item, token) for item in value]
+    if isinstance(value, dict):
+        return {redact(key, token): redact(item, token) for key, item in value.items()}
+    return value
+
+
+def mask_secrets(value):
+    if isinstance(value, dict):
+        masked = {}
+        for key, item in value.items():
+            if isinstance(key, str) and "password" in key.lower() and item not in (None, ""):
+                masked[key] = "******"
+            else:
+                masked[key] = mask_secrets(item)
+        return masked
+    if isinstance(value, list):
+        return [mask_secrets(item) for item in value]
+    return value
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    token = None
+    try:
+        service, method, path, query, body, shape = target(args)
+        extra_headers = write_extra_headers(args)
+        bases, token, headers = connection()
+        if extra_headers:
+            headers = dict(headers, **extra_headers)
+        url = bases[service] + path + ("?" + urlencode(query) if query else "")
+        result = interpret(request_data(method, url, body, headers), shape, token)
+        result = mask_secrets(redact(result, token))
+        try:
+            output = json.dumps({"success": True, "data": result}, ensure_ascii=True, allow_nan=False)
+        except (ValueError, RecursionError):
+            raise invalid_response() from None
+        print(output)
+        return 0
+    except Failure as exc:
+        message = redact(exc.message, token) if token else exc.message
+        print(json.dumps({"success": False, "error": exc.error, "message": message}, ensure_ascii=True),
+              file=sys.stderr)
+        return exc.exit_code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

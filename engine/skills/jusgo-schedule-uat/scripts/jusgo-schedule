@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""JusGo UAT vessel schedule query CLI. Standard library only."""
+
+import argparse
+import datetime as dt
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import sys
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlencode
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+CONFIG = Path(__file__).resolve().parents[1] / "references" / "platform-connection.json"
+TRUSTED_BASE = "https://uat.jusda.cloud/api/schedule-dynamic-management"
+TOKEN_ENV = "JUSGO_SCHEDULE_UAT_TOKEN"
+MAX_RESPONSE = 16 * 1024 * 1024
+
+
+class Failure(Exception):
+    def __init__(self, exit_code, error, message):
+        self.exit_code = exit_code
+        self.error = error
+        self.message = message
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def pattern(regex, message, upper=False):
+    def parse(value):
+        value = value.strip()
+        if upper:
+            value = value.upper()
+        if not re.fullmatch(regex, value):
+            raise argparse.ArgumentTypeError(message)
+        return value
+    return parse
+
+
+def bounded(low, high):
+    def parse(value):
+        try:
+            number = int(value)
+            if low <= number <= high:
+                return number
+        except ValueError:
+            pass
+        raise argparse.ArgumentTypeError(f"请输入 {low}–{high} 的整数")
+    return parse
+
+
+def date(value):
+    try:
+        if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+            return dt.date.fromisoformat(value).isoformat()
+    except ValueError:
+        pass
+    raise argparse.ArgumentTypeError("请输入有效日期 YYYY-MM-DD")
+
+
+def long_id(value):
+    value = pattern(r"[0-9]{1,19}", "请输入完整船期 ID")(value)
+    if not 0 < int(value) <= 9223372036854775807:
+        raise argparse.ArgumentTypeError("船期 ID 必须在正 int64 范围内")
+    return value
+
+
+def parser():
+    p = argparse.ArgumentParser(description="JusGo UAT 环境船期查询")
+    commands = p.add_subparsers(dest="command", required=True)
+    s = commands.add_parser("search", help="航线船期分页查询")
+    port = pattern(r"[A-Z]{2}[A-Z0-9]{3}", "请输入港口五字码", upper=True)
+    s.add_argument("--pol", required=True, type=port)
+    s.add_argument("--pod", required=True, type=port)
+    s.add_argument("--etd", type=date)
+    s.add_argument("--weeks-out", type=bounded(1, 8))
+    s.add_argument("--carrier", type=pattern(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", "请输入单一船公司代码"))
+    s.add_argument("--transit", choices=("direct", "transit"))
+    s.add_argument("--page", type=bounded(0, 2147483646), default=0)
+    s.add_argument("--size", type=bounded(1, 50), default=10)
+    s.add_argument("--sort", choices=("etd,asc", "etd,desc"))
+    d = commands.add_parser("detail", help="按方案编码或船期 ID 查询详情")
+    key = d.add_mutually_exclusive_group(required=True)
+    key.add_argument("--solution-code", type=pattern(r"[^/\s?#\\\x00-\x1f\x7f]{1,512}", "请输入一个方案编码"))
+    key.add_argument("--id", type=long_id)
+    c = commands.add_parser("port-call", help="按 MMSI 查询挂靠港记录")
+    c.add_argument("--mmsi", required=True, type=pattern(r"[0-9]{9}", "请输入 9 位数字 MMSI"))
+    return p
+
+
+def target(args):
+    if args.command == "search":
+        params = {"page": args.page, "size": args.size}
+        if args.sort:
+            params["sort"] = args.sort
+        body = {"polCode": args.pol, "podCode": args.pod}
+        for field, value in (
+            ("etd", args.etd), ("weeksOut", str(args.weeks_out) if args.weeks_out else None),
+            ("carrierCode", args.carrier), ("isTransit", {"direct": "0", "transit": "1"}.get(args.transit)),
+        ):
+            if value is not None:
+                body[field] = value
+        return "POST", "/schedule/search?" + urlencode(params), body
+    if args.command == "port-call":
+        return "GET", "/schedule/port-call/" + args.mmsi, None
+    if args.solution_code is not None:
+        if args.solution_code in (".", ".."):
+            raise Failure(2, "INVALID_SOLUTION_CODE", "方案编码不可为路径段 . 或 ..")
+        return "GET", "/schedule/solution/" + quote(args.solution_code, safe=""), None
+    return "GET", "/schedule/" + args.id, None
+
+
+def connection():
+    try:
+        cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
+        env = cfg["environment"]
+        base = cfg["environments"][env]["gateway_base"].rstrip("/") + "/" + cfg["services"]["SCHEDULE_BASE"]
+        if (env, base, cfg["authorization_header"].lower(), cfg["authorization_prefix"],
+                cfg["client_id"], cfg["token_environment_variable"]) != (
+                "uat", TRUSTED_BASE, "authorization", "Bearer ", "jus_go", TOKEN_ENV):
+            raise ValueError
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        raise Failure(2, "INVALID_CONFIG", "连接配置缺失或不符合已确认的 UAT 配置") from None
+    token = os.environ.get(TOKEN_ENV, "").strip()
+    if not token:
+        raise Failure(2, "TOKEN_REQUIRED", f"请在宿主安全环境中配置 {TOKEN_ENV}")
+    if not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token):
+        raise Failure(2, "INVALID_TOKEN_FORMAT", "令牌格式无效；只配置原值，不附加 Bearer 前缀")
+    return base, token, {
+        cfg["authorization_header"]: cfg["authorization_prefix"] + token,
+        "clientId": cfg["client_id"],
+        "Accept": "application/json",
+    }
+
+
+def http_failure(code):
+    if code == 401:
+        return Failure(3, "UNAUTHORIZED", "UAT 环境鉴权失败，请通过授权渠道核对令牌")
+    if code == 403:
+        return Failure(3, "FORBIDDEN", "UAT 环境请求被拒绝，请核对身份、环境和业务权限")
+    if 300 <= code < 400:
+        return Failure(5, "REDIRECT_BLOCKED", "服务返回重定向，已停止且未转发令牌")
+    return Failure(4, f"HTTP_{code}", "服务请求失败，不视为空结果")
+
+
+def invalid_response():
+    return Failure(5, "INVALID_RESPONSE", "响应结构不符合船期接口合同")
+
+
+def interpret(command, obj):
+    if not isinstance(obj, dict):
+        raise invalid_response()
+    if "success" in obj:
+        if obj["success"] is False:
+            codes = (obj.get("errorCode"), obj.get("code"))
+            for code in (401, 403):
+                if code in codes or str(code) in codes:
+                    raise http_failure(code)
+            if "API_KEY_INVALID" in codes:
+                raise Failure(3, "UNAUTHORIZED", "UAT 环境鉴权失败，请核对 UAT API Key（生产 Key 在 UAT 无效）")
+            if command == "detail" and ("500003" in codes or 500003 in codes):
+                raise Failure(4, "SCHEDULE_NOT_FOUND", "本地未返回该方案的详情")
+            raise Failure(4, "BUSINESS_FAILURE", "JusGo 返回业务失败，不视为空结果")
+        if obj["success"] is not True or not isinstance(obj.get("data"), dict):
+            raise invalid_response()
+        obj = obj["data"]
+    if command == "search":
+        if not isinstance(obj.get("content"), list) or not all(
+            type(obj.get(key)) is int and obj[key] >= 0 for key in ("totalElements", "totalPages")
+        ):
+            raise invalid_response()
+    elif command == "detail":
+        if not any(obj.get(key) is not None and obj[key] != "" for key in ("id", "solutionCode")):
+            raise invalid_response()
+    elif command == "port-call":
+        code = obj.get("statusCode")
+        if type(code) is not int:
+            raise invalid_response()
+        if code not in (20000, 20001):
+            raise Failure(4, "PORT_CALL_FAILURE", f"挂靠港查询失败（上游业务码 {code}）")
+        if obj.get("content") is None:
+            obj = dict(obj, content=[])
+        if not isinstance(obj.get("content"), list) or (code == 20001 and obj["content"]):
+            raise invalid_response()
+    return obj
+
+
+def reject_constant(_):
+    raise ValueError("不接受非标准 JSON 数字")
+
+
+def request_data(method, url, body, headers):
+    data = None
+    if body is not None:
+        headers = dict(headers, **{"Content-Type": "application/json"})
+        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+    req = Request(url, data=data, headers=headers, method=method)
+    try:
+        with build_opener(NoRedirect()).open(req, timeout=30) as response:
+            if not 200 <= response.status < 300:
+                raise http_failure(response.status)
+            raw = response.read(MAX_RESPONSE + 1)
+    except HTTPError as exc:
+        exc.close()
+        raise http_failure(exc.code) from None
+    except (OSError, URLError, http.client.HTTPException):
+        raise Failure(5, "NETWORK_ERROR", "船期请求超时或连接失败；未自动重试") from None
+    if len(raw) > MAX_RESPONSE:
+        raise Failure(5, "RESPONSE_TOO_LARGE", "响应超过 16 MiB；分页查询可缩小每页条数")
+    try:
+        return json.loads(raw, parse_constant=reject_constant)
+    except (ValueError, RecursionError):
+        raise invalid_response() from None
+
+
+def redact(value, token):
+    if isinstance(value, str):
+        return value.replace(token, "[REDACTED]")
+    if isinstance(value, list):
+        return [redact(item, token) for item in value]
+    if isinstance(value, dict):
+        return {redact(key, token): redact(item, token) for key, item in value.items()}
+    return value
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    try:
+        method, path, body = target(args)
+        base, token, headers = connection()
+        result = interpret(args.command, request_data(method, base + path, body, headers))
+        try:
+            output = json.dumps({"success": True, "data": redact(result, token)}, ensure_ascii=True, allow_nan=False)
+        except (ValueError, RecursionError):
+            raise invalid_response() from None
+        print(output)
+        return 0
+    except Failure as exc:
+        print(json.dumps({"success": False, "error": exc.error, "message": exc.message}, ensure_ascii=True), file=sys.stderr)
+        return exc.exit_code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,3 @@
+- insert:
+    - id: jusgo-ocean-tms
+      name: '@juslink/jusgo-ocean-tms'

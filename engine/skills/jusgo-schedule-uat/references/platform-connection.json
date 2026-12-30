@@ -1,0 +1,15 @@
+{
+  "environment": "uat",
+  "environments": {
+    "uat": {
+      "gateway_base": "https://uat.jusda.cloud/api/"
+    }
+  },
+  "services": {
+    "SCHEDULE_BASE": "schedule-dynamic-management"
+  },
+  "authorization_header": "Authorization",
+  "authorization_prefix": "Bearer ",
+  "client_id": "jus_go",
+  "token_environment_variable": "JUSGO_SCHEDULE_UAT_TOKEN"
+}

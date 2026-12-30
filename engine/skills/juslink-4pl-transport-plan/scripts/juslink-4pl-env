@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Run a bundled 4PL UAT CLI script with JUSLINK_4PL_UAT_TOKEN injected.
+
+Resolution order for the token (never printed):
+1. DSH credential store refs.JUSLINK_4PL_UAT_TOKEN in $DSH_HOME/.credentials.yaml
+   (default ~/.dsh/.credentials.yaml).
+2. Local protected token file ~/.config/juslink-4pl-uat/token (mode 600).
+3. Existing process environment JUSLINK_4PL_UAT_TOKEN (only if no stored token).
+
+Usage:
+  python3 -B scripts/juslink-4pl-env <script.py> [args...]
+where <script.py> is workflow.py, transport_plan.py, master_data.py or windows_auth.py.
+"""
+import os
+import re
+import sys
+from pathlib import Path
+
+KEY = "JUSLINK_4PL_UAT_TOKEN"
+HERE = Path(__file__).resolve().parent
+ALLOWED = {"workflow.py", "transport_plan.py", "master_data.py", "windows_auth.py"}
+
+
+def stored_ref():
+    home = os.environ.get("DSH_HOME") or str(Path.home() / ".dsh")
+    path = Path(home) / ".credentials.yaml"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    in_refs = False
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line.startswith((" ", "\t")):
+            in_refs = line.rstrip() == "refs:"
+            continue
+        if in_refs:
+            match = re.match(r"^\s+" + re.escape(KEY) + r":\s*(.*)$", line)
+            if match:
+                value = match.group(1).strip()
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                    value = value[1:-1]
+                return value or None
+    return None
+
+
+def stored_file():
+    candidates = []
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    if xdg:
+        candidates.append(Path(xdg) / "juslink-4pl-uat" / "token")
+    candidates.append(Path.home() / ".config" / "juslink-4pl-uat" / "token")
+    for path in candidates:
+        try:
+            value = path.read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if value:
+            return value
+    return None
+
+
+if len(sys.argv) < 2 or sys.argv[1] not in ALLOWED:
+    print("用法：python3 -B scripts/juslink-4pl-env <workflow.py|transport_plan.py|master_data.py|windows_auth.py> [参数...]", file=sys.stderr)
+    raise SystemExit(2)
+
+# The updated DSH credential store / protected token file is authoritative;
+# an inherited process environment may still carry a previous token value.
+token = stored_ref() or stored_file()
+if token:
+    os.environ[KEY] = token
+
+target = HERE / sys.argv[1]
+os.execv(sys.executable, [sys.executable, "-B", str(target), *sys.argv[2:]])

@@ -1,0 +1,54 @@
+{
+  "name": "@juslink/jusgo-ocean-tms",
+  "version": "0.1.0",
+  "description": "JusGo 国际海运 TMS：参考 JusBuddy 的对话式工作台，把运输计划、订舱协同、在途跟踪、船期查询、异常中心与四个内嵌 Skill/模型工具合并为一个单入口 DSH 插件；页面与模型工具保持只读，对话 Skill 支持取得用户明确同意后的受控 CLI 写入。",
+  "type": "module",
+  "license": "UNLICENSED",
+  "files": [
+    "index.js",
+    "lib/*.mjs",
+    "client.js",
+    "src",
+    "build.mjs",
+    "tests",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "engine",
+    "README.md"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "engines": {
+    "dsh": "^0.4.0-rc.2",
+    "node": ">=22.19"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-api-session-controller"
+      ],
+      "external": [
+        "react"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test tests/*.test.mjs"
+  }
+}

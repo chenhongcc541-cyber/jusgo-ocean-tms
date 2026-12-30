@@ -1,0 +1,33 @@
+{
+  "environment": "uat",
+  "api_key_header": "Authorization",
+  "api_key_prefix": "Bearer ",
+  "environments": {
+    "dev": {
+      "CARRIER_APP_ID": "",
+      "CARRIER_WORKSPACE_ID": "",
+      "gateway_base": ""
+    },
+    "sit": {
+      "CARRIER_APP_ID": "",
+      "CARRIER_WORKSPACE_ID": "",
+      "gateway_base": "https://sit.jusda.ai/api/"
+    },
+    "uat": {
+      "CARRIER_APP_ID": "",
+      "CARRIER_WORKSPACE_ID": "",
+      "gateway_base": "https://uat.jusda.ai/api/"
+    },
+    "prod": {
+      "CARRIER_APP_ID": "",
+      "CARRIER_WORKSPACE_ID": "",
+      "gateway_base": "https://www.jusda.ai/api/"
+    }
+  },
+  "services": {
+    "VIGIL_BASE": "sky-vigil-service",
+    "MASTER_BASE": "master-data-management",
+    "EXPRESS_MASTER_BASE": "juslink-common-biz-middle-master-data-management",
+    "MILESTONE_BASE": "juslink-sccp-milestone"
+  }
+}
