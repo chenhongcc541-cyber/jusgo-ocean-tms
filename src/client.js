@@ -191,6 +191,9 @@ window.__ModuleLoader__.load({
       const [messages, setMessages] = useState({});
       const [serviceError, setServiceError] = useState('');
       const seqRef = useRef(0);
+      const [generic, setGeneric] = useState('');
+      const [genericBusy, setGenericBusy] = useState(false);
+      const [genericMsg, setGenericMsg] = useState(null);
       async function describeRefs(refs) {
         const seq = ++seqRef.current;
         try {
@@ -250,19 +253,65 @@ window.__ModuleLoader__.load({
           setBusy((prev) => Object.assign({}, prev, { [row.ref]: null }));
         }
       }
+      async function applyGeneric(mode) {
+        const check = secretCheck(generic);
+        if (!check.ok) {
+          setGenericMsg({ kind: 'error', text: check.message });
+          return;
+        }
+        setGenericBusy(true);
+        setGenericMsg(null);
+        try {
+          const targets = mode === 'missing'
+            ? AUTH_ROWS.filter((row) => !(rows[row.ref] && rows[row.ref].configured))
+            : AUTH_ROWS.slice();
+          if (!targets.length) {
+            setGenericMsg({ kind: null, text: '四个数据源均已配置，无需填充。' });
+            setGeneric('');
+            return;
+          }
+          const failures = [];
+          for (const row of targets) {
+            try {
+              await ctx.remote.credentials.set(row.ref, check.value);
+            } catch (err) {
+              failures.push(row.ref + '：' + ((err && err.message) || String(err)));
+            }
+          }
+          await describeRefs(AUTH_ROWS.map((row) => row.ref));
+          setGeneric('');
+          setGenericMsg(failures.length
+            ? { kind: 'error', text: '部分数据源写入失败：' + failures.join('；') }
+            : { kind: null, text: '已' + (mode === 'missing' ? '填充缺少的 ' + targets.length + ' 个数据源' : '保存到全部 ' + targets.length + ' 个数据源') + '；下一次查询即生效。' });
+        } finally {
+          setGenericBusy(false);
+        }
+      }
       function authBadge(info) {
         if (!info) return h('span', { className: 'otms-badge' }, '读取中');
         if (info.configured) return h('span', { className: 'otms-badge is-ok', title: '来源 ' + (info.source || '') }, '已配置');
         if (info.writable === false) return h('span', { className: 'otms-badge is-danger' }, '缺少（存储不可写）');
         return h('span', { className: 'otms-badge is-warn' }, '缺少');
       }
-      return h('div', { className: 'otms-panel', style: { marginTop: '16px' } },
-        h('div', { className: 'otms-panel-head' },
-          h('h3', null, '配置授权 Key'),
-          h('span', null, '保存在本机 DSH 凭证存储；界面不显示或回传值本身')),
+      return h('div', null,
         serviceError ? h(Note, { kind: 'error' }, '凭据服务当前不可用：' + serviceError) : null,
         !serviceError ? h('div', { className: 'otms-note', style: { marginTop: 0 } },
-          '在此保存各数据源的 API Key / Token（写入本机 DSH 凭证存储的 refs 配置）。保存后无需重启，下一次查询即生效；存储值优先于环境变量或 Skill 文件中的旧值。') : null,
+          'Key 写入本机 DSH 凭证存储（refs 配置）。保存后无需重启，下一次查询即生效；存储值优先于环境变量或 Skill 文件中的旧值；界面不显示或回传值本身。') : null,
+        !serviceError ? h('div', { className: 'otms-auth-generic' },
+          h('div', { className: 'otms-auth-title' },
+            h('span', { className: 'otms-strong' }, '通用授权'),
+            h('span', { className: 'otms-small otms-muted' }, '一个 Key 配置多个数据源')),
+          h('div', { className: 'otms-auth-meta' },
+            '四个数据源使用同一 UAT 凭证时，填写一次即可。「应用到全部」会覆盖各数据源已存储的不同值，请先确认该 Key 对所有目标有效。'),
+          h('div', { className: 'otms-actions', style: { marginTop: '9px' } },
+            h('input', {
+              type: 'password', className: 'otms-input otms-auth-input', autoComplete: 'new-password', spellCheck: false,
+              disabled: genericBusy, placeholder: '输入通用 Key / Token', value: generic,
+              onInput: (e) => setGeneric(e.target.value),
+            }),
+            h('button', { type: 'button', className: 'otms-btn primary small', disabled: genericBusy || !generic.trim(), onClick: () => applyGeneric('missing') }, genericBusy ? '保存中…' : '填充缺少的源'),
+            h('button', { type: 'button', className: 'otms-btn small', disabled: genericBusy || !generic.trim(), onClick: () => applyGeneric('all') }, '应用到全部')),
+          genericMsg ? h('div', { className: 'otms-note' + (genericMsg.kind ? ' is-' + genericMsg.kind : ''), style: { marginTop: '8px' } }, genericMsg.text) : null) : null,
         !serviceError ? h('div', { className: 'otms-auth-grid' }, AUTH_ROWS.map((row) => {
           const info = rows[row.ref];
           const state = busy[row.ref] || null;
@@ -387,8 +436,7 @@ window.__ModuleLoader__.load({
             h(StatusItem, { label: 'JusGo 订舱协同 · UAT', ok: status.booking.configured }),
             h(StatusItem, { label: 'JusGo 船期 · UAT', ok: status.schedule.configured }),
             h(StatusItem, { label: '天眼 · 准时达智链 UAT', ok: status.sky.configured })) : null,
-          !status || !status.sky.configured ? h('div', { className: 'otms-note is-warn', style: { marginTop: '10px' } }, '天眼 API Key 尚未配置（JUSDA_ICHIAN_API_KEY）；可在下方「配置授权 Key」中填写。') : null,
-          h(AuthBoundary, null, h(AuthManager, { ctx })),
+          !status || !status.sky.configured ? h('div', { className: 'otms-note is-warn', style: { marginTop: '10px' } }, '天眼 API Key 尚未配置（JUSDA_ICHIAN_API_KEY）；点击右上角「授权 Key」填写。') : null,
           h('div', { className: 'otms-two-col', style: { marginTop: '16px' } },
             h('div', { className: 'otms-panel' },
               h('div', { className: 'otms-panel-head' }, h('h3', null, '最近运输计划'), h('button', { type: 'button', className: 'otms-btn small', onClick: () => onNavigate('plans') }, '查看全部 →')),
@@ -1402,6 +1450,28 @@ window.__ModuleLoader__.load({
       const [prompt, setPrompt] = useState('');
       const [launching, setLaunching] = useState(false);
       const [launchNotice, setLaunchNotice] = useState('');
+      const [authOpen, setAuthOpen] = useState(false);
+      const [authSummary, setAuthSummary] = useState(null);
+      useEffect(() => {
+        let alive = true;
+        (async () => {
+          try {
+            const creds = ctx && ctx.remote && ctx.remote.credentials;
+            if (!creds || typeof creds.describe !== 'function') {
+              if (alive) setAuthSummary({ unavailable: true });
+              return;
+            }
+            const response = await creds.describe(AUTH_ROWS.map((row) => row.ref));
+            if (!alive) return;
+            const map = response && response.value ? response.value : (response || {});
+            const missing = AUTH_ROWS.filter((row) => !(map[row.ref] && map[row.ref].configured)).length;
+            setAuthSummary({ missing, total: AUTH_ROWS.length });
+          } catch (_) {
+            if (alive) setAuthSummary({ unavailable: true });
+          }
+        })();
+        return () => { alive = false; };
+      }, []);
       async function launch(text) {
         const p = String(text == null ? '' : text).trim();
         if (!p || launching) return;
@@ -1436,11 +1506,16 @@ window.__ModuleLoader__.load({
                 h('h1', null, 'JusGo 国际海运 TMS'),
                 h('p', null, '国际海运 TMS 工作台'))),
             h('div', { className: 'otms-top-actions' },
+              h('button', { type: 'button', className: 'otms-chip otms-chip-btn', onClick: () => setAuthOpen(true), title: '配置授权 Key', 'aria-haspopup': 'dialog' },
+                authSummary && !authSummary.unavailable ? h('span', { className: 'otms-chip-dot' + (authSummary.missing ? ' warn' : ''), 'aria-hidden': 'true' }) : null,
+                authSummary && !authSummary.unavailable && authSummary.missing ? '授权 Key · 缺 ' + authSummary.missing : '授权 Key'),
               h('span', { className: 'otms-chip' }, 'UAT'),
               h('span', { className: 'otms-chip' }, 'v' + VERSION))),
           h('div', { className: 'otms-nav', role: 'tablist', 'aria-label': '国际海运 TMS 页面' },
             TABS.map((t) => h('button', { key: t.id, type: 'button', role: 'tab', 'aria-selected': tab === t.id, className: 'otms-tab' + (tab === t.id ? ' is-active' : ''), onClick: () => navigate(t.id) }, t.label))),
-          page));
+          page),
+        authOpen ? h(Modal, { title: '配置授权 Key', subtitle: '保存在本机 DSH 凭证存储；界面不显示或回传值本身', onClose: () => setAuthOpen(false) },
+          h(AuthBoundary, null, h(AuthManager, { ctx }))) : null);
     }
 
     function Entry({ ctx }) {

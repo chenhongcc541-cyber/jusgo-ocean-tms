@@ -389,6 +389,9 @@ test('manifest, display resources and embedded engine skills are complete', () =
   assert.ok(client.includes('ctx.remote.credentials.unset'), 'client must clear stored values via the seam');
   assert.ok(client.includes("type: 'password'"), 'key inputs must not echo values');
   assert.ok(client.includes('配置授权 Key'), 'client must expose the authorization manager');
+  assert.ok(client.includes('通用授权'), 'client must expose the generic authorization entry');
+  assert.ok(client.includes("'授权 Key'"), 'authorization entry must be collapsed into the topbar');
+  assert.ok(client.includes('otms-chip-dot'), 'topbar entry must show a configured/missing dot');
   for (const ref of ['JUSLINK_4PL_UAT_TOKEN', 'JUSGO_BOOKING_UAT_TOKEN', 'JUSGO_SCHEDULE_UAT_TOKEN', 'JUSDA_ICHIAN_API_KEY']) {
     assert.ok(client.includes(ref), 'client missing credential ref ' + ref);
   }
