@@ -17,7 +17,10 @@
 ```bash
 git clone https://github.com/chenhongcc541-cyber/jusgo-ocean-tms.git
 cd jusgo-ocean-tms
+# macOS / Linux
 python3 -X utf8 workbench/bridge.py --port 8787
+# Windows（不要用 python3：会命中微软商店占位符；用 python 或 py -3）
+python -X utf8 workbench/bridge.py --port 8787
 ```
 
 然后打开：
@@ -28,7 +31,7 @@ http://127.0.0.1:8787/
 
 ### 前置条件
 
-- 本机有 Python 3.8+；当前环境使用 `/usr/bin/python3`（3.9）即可。
+- 本机有 Python 3.9+；桥接服务用当前解释器（`sys.executable`）调用 Skill 包装器，包装器再以同一解释器执行 CLI，因此 Windows 上用 `python`/`py -3` 启动即可全链路可用。
 - 克隆这份仓库即可获得随包的 Skill CLI，不需要另外克隆一个运行时仓库。
 - 4PL UAT、JusGo 船期 UAT、JusGo 订舱 UAT 的凭证需已在本机 DSH 凭证库、受保护文件或兼容的环境变量中配置。
 - 在仓库内运行时，桥接服务会自动把上一级目录识别为 Skill 引擎。若单独复制 `workbench/` 到别处，可用环境变量指定插件根目录：

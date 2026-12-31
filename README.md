@@ -60,7 +60,7 @@
   - 船期（UAT）：`engine/skills/jusgo-schedule-uat/scripts/jusgo-schedule-uat-env`，优先 DSH 凭证库 `refs.JUSGO_SCHEDULE_UAT_TOKEN`，仅凭证库无值时回退环境变量 `JUSGO_SCHEDULE_UAT_TOKEN`；不读取生产变量 `JUSGO_SCHEDULE_PROD_TOKEN`。
   - 天眼：不调用 Python 脚本；由 Host `lib/engine.mjs` 使用 Node `fetch` 直接请求天眼契约中的只读端点（`page-search` 及 V1 详情、containers、warning-history、track-detail、destination-arrival-analysis）。Key 按顺序取自环境变量 `JUSDA_ICHIAN_API_KEY` → DSH 凭证库 `refs.JUSDA_ICHIAN_API_KEY`（可由工作台「配置授权 Key」写入，每次调用重新读取）→ 独立/内嵌 `jusda-ichian-platform/SKILL.md` 配置行；网关与服务名读取 `platform-connection.json`（当前 `environment: uat`，`https://uat.jusda.ai/api/` + `sky-vigil-service`），请求带 `Authorization: Bearer <Key>`、`clientId: sky_vigil`、`json`，`redirect: 'error'`，不跟随重定向、不打印 Key；仅调用只读接口，不调用 subscribe/resubscribe/cancel/share/update-booking-no 等写入。
 - 令牌只在子进程环境中注入，不打印、不作为命令行参数传递、不出现在路由响应中；状态检测仅返回 `configured` 与来源类别。
-- 运行需要 Python 3.9+（默认查找 `/usr/bin/python3` 或环境变量 `JUSGO_SKILL_PYTHON` / `JUSGO_TMS_PYTHON`）。
+- 运行需要 Python 3.9+。macOS/Linux 默认查找 `/usr/bin/python3` 等常见路径；Windows 按 `py`（python.org 安装包自带启动器）→ `python` → `python3` 顺序探测，并自动跳过微软商店的 `python3` 占位符（其输出 "Python was not found…" 不会作为数据返回）；也可以用环境变量 `JUSGO_SKILL_PYTHON` / `JUSGO_TMS_PYTHON` 指定解释器。全部探测失败时接口返回 `PYTHON_NOT_FOUND` 与中文安装指引，60 秒后自动重试探测，无需重启。
 - 本插件自身注册四个 Skill，对话“发起对话”不依赖任何其他技能插件；原 `jusgo-skill-hub` 已停用并移除，其源码目录仅作历史备份保留。
 
 ## 构建与测试

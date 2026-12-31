@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 import {
   PLUGIN_ROOT, SKILLS_ROOT, EngineError, parseJsonLossless, validateId, systemStatus, createEngine,
+  pythonCandidates, detectPython, pickWindowsPython,
 } from '../lib/engine.mjs';
 
 const PLAN_ID_RAW = '6226632161732415488';
@@ -62,6 +63,30 @@ test('validateId rejects unsafe and malformed IDs while accepting decimal string
   for (const bad of ['', '0', '-1', 'abc', '1.2', '01', null, undefined, '1'.repeat(21)]) {
     assert.throws(() => validateId(bad, 'ID'), (error) => error instanceof EngineError && error.code === 'INVALID_ID');
   }
+});
+
+test('python discovery handles the Windows Store stub', async () => {
+  // env override wins over everything; without it, Windows prefers the py launcher.
+  assert.equal(detectPython({ env: {}, platform: 'win32' }), 'py');
+  assert.equal(detectPython({ env: { JUSGO_SKILL_PYTHON: 'C:/Python311/python.exe' }, platform: 'win32' }), 'C:/Python311/python.exe');
+  assert.deepEqual(pythonCandidates({ env: {}, platform: 'win32' }), ['py', 'python', 'python3']);
+  // The Store stub prints "Python was not found" and exits non-zero: rejected.
+  // A real launcher prints "Python 3.x.y": accepted.
+  const outputs = [
+    { exitCode: 9009, stdout: '', stderr: 'Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.' },
+    { exitCode: 9009, stdout: '', stderr: 'Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.' },
+    { exitCode: 0, stdout: 'Python 3.12.4\n', stderr: '' },
+  ];
+  const probed = [];
+  const winner = await pickWindowsPython(['python3', 'python', 'py'], async (interpreter, args) => {
+    probed.push(interpreter + ' ' + args.join(' '));
+    return outputs[probed.length - 1];
+  });
+  assert.equal(winner, 'py');
+  assert.deepEqual(probed, ['python3 --version', 'python --version', 'py --version']);
+  // Nothing qualifies -> null, so the engine can report a clear actionable error.
+  const none = await pickWindowsPython(['python3'], async () => ({ exitCode: 9009, stdout: '', stderr: 'Python was not found' }));
+  assert.equal(none, null);
 });
 
 test('dashboard fans out real CLI shapes and keeps IDs lossless', async () => {
