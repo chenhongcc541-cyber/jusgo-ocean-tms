@@ -8,7 +8,7 @@ window.__ModuleLoader__.load({
     const useSyncExternalStore = React.useSyncExternalStore;
     const PANEL_ID = 'jusgo-ocean-tms';
     const CSS = /*__CSS__*/ "";
-    const VERSION = '0.1.0';
+    const VERSION = '0.2.0';
 
     const BOOKING_STATUS = {
       DRAFT: '草稿', INQUIRY: '询价中', BOOKING: '订舱中', EXPORT_EXECUTION: '出口执行', IN_TRANSIT: '在途',

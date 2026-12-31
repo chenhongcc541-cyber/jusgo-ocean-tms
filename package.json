@@ -1,6 +1,6 @@
 {
   "name": "@juslink/jusgo-ocean-tms",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "JusGo 国际海运 TMS：参考 JusBuddy 的对话式工作台，把运输计划、订舱协同、在途跟踪、船期查询、异常中心与四个内嵌 Skill/模型工具合并为一个单入口 DSH 插件；页面与模型工具保持只读，对话 Skill 支持取得用户明确同意后的受控 CLI 写入。",
   "type": "module",
   "license": "UNLICENSED",
