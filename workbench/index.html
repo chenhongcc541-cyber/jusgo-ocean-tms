@@ -1,0 +1,1969 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="JusGo 国际海运 TMS 本地协同台：运输计划、船期推荐、订舱预览与受控建单、订舱追踪。">
+  <title>JusGo 国际海运 TMS · 本地协同台</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #eef3f5;
+      --bg-2: #f7fafb;
+      --surface: #ffffff;
+      --surface-2: #f5f8fa;
+      --surface-3: #edf3f5;
+      --ink: #13242d;
+      --ink-2: #354954;
+      --muted: #667985;
+      --line: #dbe4e9;
+      --line-strong: #c7d4dc;
+      --accent: #0a6b70;
+      --accent-2: #07545b;
+      --accent-soft: #e1f2f0;
+      --teal: #0f766e;
+      --green: #19784a;
+      --green-soft: #e3f4ea;
+      --amber: #9b5b12;
+      --amber-soft: #fff2da;
+      --red: #b42318;
+      --red-soft: #fdebe8;
+      --blue: #1a5fb4;
+      --blue-soft: #e7f0fb;
+      --violet: #5b4bb7;
+      --violet-soft: #eeecfb;
+      --shadow: 0 1px 2px rgba(15, 41, 53, .04), 0 16px 42px rgba(15, 41, 53, .055);
+      --shadow-sm: 0 1px 2px rgba(15, 41, 53, .045);
+      --radius-xl: 24px;
+      --radius-lg: 18px;
+      --radius-md: 13px;
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        color-scheme: dark;
+        --bg: #0e171d;
+        --bg-2: #111e26;
+        --surface: #17252e;
+        --surface-2: #1c2e38;
+        --surface-3: #223844;
+        --ink: #edf5f8;
+        --ink-2: #c3d2da;
+        --muted: #93a8b4;
+        --line: #2a3d49;
+        --line-strong: #3a505e;
+        --accent: #56c8c3;
+        --accent-2: #88ddd8;
+        --accent-soft: #123c3d;
+        --teal: #6bd6cf;
+        --green: #69cd97;
+        --green-soft: #123726;
+        --amber: #f0b35f;
+        --amber-soft: #3c2b16;
+        --red: #ff9387;
+        --red-soft: #41201d;
+        --blue: #8dbcf5;
+        --blue-soft: #172e4a;
+        --violet: #c2b8ff;
+        --violet-soft: #292448;
+        --shadow: 0 1px 2px rgba(0, 0, 0, .25), 0 20px 48px rgba(0, 0, 0, .22);
+        --shadow-sm: 0 1px 3px rgba(0, 0, 0, .28);
+      }
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: 92px; }
+    body {
+      margin: 0;
+      min-width: 320px;
+      background:
+        radial-gradient(1100px 480px at 8% -10%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 65%),
+        radial-gradient(900px 420px at 96% 0%, color-mix(in srgb, #cf9a45 10%, transparent), transparent 66%),
+        var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      font-feature-settings: "tnum" 1, "ss01" 1;
+    }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: .46; }
+    a { color: var(--accent); }
+    .shell { max-width: 1180px; margin: 0 auto; padding: 26px 28px 64px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap; margin-bottom: 20px; }
+    .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .brand-mark {
+      width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 13px;
+      color: #fff; background: linear-gradient(145deg, #0a7777, #0a3346);
+      box-shadow: 0 8px 20px rgba(8, 53, 66, .24);
+    }
+    .brand-mark svg { width: 26px; height: 26px; display: block; }
+    .brand-copy { min-width: 0; }
+    .brand-copy strong { display: block; font-size: 18px; line-height: 1.25; font-weight: 700; letter-spacing: -.02em; }
+    .brand-copy small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .12em; text-transform: uppercase; }
+    .top-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .chip {
+      display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 4px 11px; border-radius: 999px;
+      border: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 82%, transparent); color: var(--muted);
+      font-size: 11.5px; font-weight: 650; white-space: nowrap;
+    }
+    .chip .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 16%, transparent); }
+
+    .hero {
+      position: relative; overflow: hidden; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(310px, .88fr); gap: 26px;
+      border-radius: 28px; padding: 30px 32px; margin-bottom: 18px; color: #f7f4e9;
+      background:
+        radial-gradient(470px 230px at 94% 0%, rgba(230, 166, 76, .24), transparent 68%),
+        radial-gradient(420px 230px at 5% 116%, rgba(45, 178, 158, .22), transparent 70%),
+        linear-gradient(128deg, #082431 0%, #0b3442 54%, #0b4d50 100%);
+      box-shadow: 0 22px 60px rgba(8, 36, 49, .2);
+    }
+    .hero::after {
+      content: ""; position: absolute; z-index: -1; inset: 0; opacity: .32; pointer-events: none;
+      background-image: linear-gradient(rgba(255,255,255,.055) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.055) 1px, transparent 1px);
+      background-size: 48px 48px; mask-image: linear-gradient(90deg, #000, transparent 80%); -webkit-mask-image: linear-gradient(90deg, #000, transparent 80%);
+    }
+    .hero-eyebrow { display: flex; align-items: center; gap: 8px; margin: 0; color: #a9d3d1; font-size: 10px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+    .hero-eyebrow::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #50d0bd; box-shadow: 0 0 0 4px rgba(80, 208, 189, .13); }
+    .hero h1 { margin: 15px 0 10px; color: #fffdf5; font-size: clamp(29px, 3.8vw, 42px); line-height: 1.15; letter-spacing: -.04em; font-weight: 790; }
+    .hero-lead { margin: 0; max-width: 590px; color: #c9dfe0; font-size: 14.5px; line-height: 1.75; }
+    .hero-badges { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 19px; }
+    .hero-badge { padding: 5px 10px; border: 1px solid rgba(255,255,255,.15); border-radius: 999px; background: rgba(255,255,255,.055); color: #d4e6e5; font-size: 11px; font-weight: 600; letter-spacing: .02em; }
+    .hero-context { align-self: stretch; display: grid; gap: 9px; align-content: center; }
+    .context-card {
+      display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 11px 14px; border-radius: 14px;
+      border: 1px solid rgba(255,255,255,.12); background: rgba(255,253,246,.07); backdrop-filter: blur(10px);
+    }
+    .context-card small { display: block; color: #9dbfc1; font-size: 10px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
+    .context-card strong { display: block; margin-top: 2px; color: #fffdf5; font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+    .context-card .ctx-side { flex: none; max-width: 46%; text-align: right; color: #d3e7e5; font-size: 11.5px; overflow-wrap: anywhere; }
+    .context-card .ctx-side.warn { color: #ffd796; }
+
+    .workflow {
+      position: sticky; top: 10px; z-index: 30; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px;
+      margin: 0 0 18px; padding: 6px; border: 1px solid var(--line); border-radius: 17px;
+      background: color-mix(in srgb, var(--surface) 88%, transparent); box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 10px 28px rgba(15,41,53,.08);
+      backdrop-filter: blur(16px) saturate(130%); -webkit-backdrop-filter: blur(16px) saturate(130%);
+    }
+    .flow-step {
+      display: flex; align-items: center; gap: 9px; min-width: 0; width: 100%; border: 0; border-radius: 12px; background: transparent;
+      padding: 8px 9px; color: var(--muted); text-align: left; transition: background .17s ease, color .17s ease, box-shadow .17s ease;
+    }
+    .flow-step:hover { background: var(--surface-2); color: var(--ink); }
+    .flow-step.is-current { background: var(--surface); color: var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,.09), 0 0 0 1px var(--line); }
+    .flow-num {
+      flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 9px; background: var(--surface-3); color: var(--muted);
+      font-family: var(--mono); font-size: 11px; font-weight: 750;
+    }
+    .flow-step[data-state="done"] .flow-num { background: var(--green-soft); color: var(--green); }
+    .flow-step[data-state="active"] .flow-num { background: var(--accent); color: #fff; }
+    .flow-step[data-state="skipped"] .flow-num { background: var(--amber-soft); color: var(--amber); }
+    .flow-body { min-width: 0; }
+    .flow-title { display: block; font-size: 12.5px; line-height: 1.3; font-weight: 650; }
+    .flow-sub { display: block; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: var(--muted); }
+    .flow-step[data-state="active"] .flow-sub { color: var(--ink-2); }
+    .flow-step[data-state="done"] .flow-sub { color: var(--green); }
+
+    .stage {
+      margin-top: 16px; padding: 23px 24px 24px; border: 1px solid var(--line); border-radius: var(--radius-xl); background: var(--surface);
+      box-shadow: var(--shadow); scroll-margin-top: 94px;
+    }
+    .stage-head { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 17px; }
+    .stage-index {
+      flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 12px; background: var(--surface-2);
+      color: var(--accent); font-family: var(--mono); font-size: 12px; font-weight: 750; border: 1px solid var(--line);
+    }
+    .stage-head-main { min-width: 0; flex: 1; }
+    .stage-kicker { margin: 1px 0 0; color: var(--accent); font-size: 10px; font-weight: 800; letter-spacing: .13em; text-transform: uppercase; }
+    .stage-head h2 { margin: 2px 0 0; font-size: 22px; line-height: 1.3; letter-spacing: -.025em; font-weight: 740; }
+    .stage-head p { margin: 5px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.65; max-width: 790px; }
+    .stage-head-side { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .stage-status {
+      display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; background: var(--surface-2); color: var(--muted);
+      border: 1px solid var(--line); font-size: 11.5px; font-weight: 650; white-space: nowrap;
+    }
+    .stage-status.ok { color: var(--green); background: var(--green-soft); border-color: transparent; }
+    .stage-status.warn { color: var(--amber); background: var(--amber-soft); border-color: transparent; }
+    .stage-status.info { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+    .stage-status .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 7px 14px; border-radius: 999px;
+      border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 12.5px; font-weight: 650; white-space: nowrap;
+      transition: transform .12s ease, background .15s ease, border-color .15s ease, color .15s ease;
+    }
+    .btn:hover:not(:disabled) { background: var(--surface-2); border-color: var(--line-strong); }
+    .btn:active:not(:disabled) { transform: scale(.985); }
+    .btn.primary { border-color: transparent; background: var(--accent); color: #fff; box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 25%, transparent); }
+    .btn.primary:hover:not(:disabled) { background: var(--accent-2); color: #fff; }
+    .btn.danger { border-color: transparent; background: #b4441f; color: #fff; box-shadow: 0 6px 16px rgba(180, 68, 31, .22); }
+    .btn.danger:hover:not(:disabled) { background: #983718; color: #fff; }
+    .btn.ghost { background: transparent; }
+    .btn.soft { background: var(--accent-soft); border-color: transparent; color: var(--accent-2); }
+    .btn.small { min-height: 30px; padding: 4px 11px; font-size: 11.5px; }
+    .btn.icon { min-width: 34px; padding: 6px 9px; }
+    .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    .note {
+      margin-top: 10px; padding: 10px 13px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2);
+      color: var(--ink-2); font-size: 12.5px; line-height: 1.65;
+    }
+    .note strong { color: var(--ink); }
+    .note.info { background: var(--blue-soft); border-color: transparent; color: var(--ink-2); }
+    .note.ok { background: var(--green-soft); border-color: transparent; color: var(--ink-2); }
+    .note.warn { background: var(--amber-soft); border-color: transparent; color: var(--ink-2); }
+    .note.error { background: var(--red-soft); border-color: transparent; color: var(--ink-2); }
+    .note ul { margin: 6px 0 0; padding-left: 18px; }
+    .note li + li { margin-top: 2px; }
+    .muted { color: var(--muted); }
+    .small { font-size: 11.5px; }
+    .mono { font-family: var(--mono); font-size: .94em; overflow-wrap: anywhere; }
+    .strong { font-weight: 650; }
+    .nowrap { white-space: nowrap; }
+    .loading { display: flex; align-items: center; gap: 8px; padding: 18px 2px; color: var(--muted); font-size: 13px; }
+    .spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; display: inline-block; animation: spin .8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .empty {
+      padding: 28px 18px; border: 1px dashed var(--line-strong); border-radius: 16px; text-align: center; color: var(--muted);
+      background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+    }
+    .empty strong { display: block; margin-bottom: 5px; color: var(--ink); font-size: 14px; }
+    .empty p { margin: 0 auto; max-width: 620px; font-size: 12.5px; line-height: 1.7; }
+    .empty .actions { justify-content: center; margin-top: 13px; }
+
+    .plan-controls { display: flex; align-items: flex-end; gap: 10px 12px; flex-wrap: wrap; margin-bottom: 14px; }
+    .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+    .field > label, .field > span.label { color: var(--muted); font-size: 11.5px; font-weight: 600; }
+    .field.grow { flex: 1 1 260px; }
+    .select, .input {
+      width: 100%; min-height: 36px; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); color: var(--ink);
+      outline: 0; font-size: 12.5px; transition: border-color .15s ease, box-shadow .15s ease;
+    }
+    .select { padding-right: 26px; }
+    .input::placeholder { color: var(--muted); opacity: .78; }
+    .select:focus, .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+    .input.slim { width: 150px; }
+
+    .plan-card {
+      display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: 18px; padding: 19px; border-radius: 18px;
+      border: 1px solid var(--line); background:
+        linear-gradient(135deg, color-mix(in srgb, var(--accent-soft) 70%, transparent), transparent 46%), var(--surface-2);
+    }
+    .plan-overline { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 7px; }
+    .plan-name { margin: 0; font-size: 19px; line-height: 1.35; font-weight: 720; letter-spacing: -.018em; overflow-wrap: anywhere; }
+    .plan-id { margin-top: 3px; color: var(--muted); font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; }
+    .route-large { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 17px 0 6px; }
+    .route-large strong { font-size: 34px; line-height: 1; letter-spacing: -.04em; font-weight: 790; color: var(--ink); }
+    .route-large .arrow { color: var(--accent); font-size: 25px; line-height: 1; font-weight: 500; }
+    .route-sub { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; color: var(--muted); font-size: 12px; }
+    .tag-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 13px; }
+    .tag { display: inline-flex; align-items: center; padding: 4px 9px; border-radius: 8px; background: var(--surface-3); color: var(--ink-2); font-size: 11.5px; font-weight: 600; }
+    .plan-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-content: start; }
+    .meta-box { min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--surface) 72%, transparent); }
+    .meta-box dt { margin: 0; color: var(--muted); font-size: 10.5px; font-weight: 600; }
+    .meta-box dd { margin: 3px 0 0; color: var(--ink); font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere; }
+    .meta-box.wide { grid-column: 1 / -1; }
+    .related-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 13px; }
+    .related-label { color: var(--muted); font-size: 11.5px; font-weight: 600; margin-right: 2px; }
+    .order-chip {
+      display: inline-flex; align-items: center; gap: 7px; padding: 5px 9px 5px 8px; border-radius: 999px; border: 1px solid var(--line);
+      background: var(--surface); color: var(--ink); font-family: var(--mono); font-size: 11px; font-weight: 650;
+    }
+    .order-chip:hover { border-color: var(--accent); color: var(--accent-2); }
+
+    .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 650; line-height: 1.55; white-space: nowrap; background: var(--surface-3); color: var(--muted); }
+    .badge.green { background: var(--green-soft); color: var(--green); }
+    .badge.amber { background: var(--amber-soft); color: var(--amber); }
+    .badge.red { background: var(--red-soft); color: var(--red); }
+    .badge.blue { background: var(--blue-soft); color: var(--blue); }
+    .badge.teal { background: var(--accent-soft); color: var(--accent-2); }
+    .badge.violet { background: var(--violet-soft); color: var(--violet); }
+
+    .query-bar { display: flex; align-items: flex-end; gap: 10px 12px; flex-wrap: wrap; padding: 13px; margin-bottom: 13px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface-2); }
+    .seg { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 11px; background: var(--surface-3); }
+    .seg-btn { border: 0; border-radius: 8px; min-height: 30px; padding: 4px 10px; background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 650; white-space: nowrap; }
+    .seg-btn:hover { color: var(--ink); }
+    .seg-btn.active { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.1), 0 0 0 1px var(--line); }
+    .query-bar .field { flex: 0 0 auto; }
+    .query-bar .submit-wrap { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+
+    .recommend-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 0 0 9px; color: var(--muted); font-size: 11.5px; }
+    .schedule-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+    .schedule-table { width: 100%; min-width: 900px; border-collapse: collapse; text-align: left; }
+    .schedule-table th { padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--surface-2); color: var(--muted); font-size: 10.5px; font-weight: 750; letter-spacing: .04em; white-space: nowrap; text-transform: uppercase; }
+    .schedule-table td { padding: 12px; border-top: 1px solid var(--line); vertical-align: top; color: var(--ink-2); font-size: 12px; line-height: 1.55; }
+    .schedule-table tbody tr:first-child td { border-top: 0; }
+    .schedule-table tbody tr.is-selected { background: color-mix(in srgb, var(--accent-soft) 78%, transparent); }
+    .rank-badge { display: inline-flex; align-items: center; justify-content: center; width: 27px; height: 27px; border-radius: 9px; background: var(--surface-3); color: var(--muted); font-family: var(--mono); font-size: 10.5px; font-weight: 700; }
+    .rank-badge.first { background: var(--accent); color: #fff; box-shadow: 0 4px 10px color-mix(in srgb, var(--accent) 22%, transparent); }
+    .vessel-name { display: block; color: var(--ink); font-weight: 650; }
+    .schedule-table .cell-sub { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }
+    .cutoff-list { display: grid; gap: 3px; color: var(--muted); font-size: 11px; }
+    .cutoff-list span { white-space: nowrap; }
+    .selected-sailing { margin-top: 13px; padding: 15px 16px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); border-radius: 16px; background: linear-gradient(135deg, var(--accent-soft), var(--surface) 55%); }
+    .selected-sailing-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 9px; }
+    .selected-sailing h3 { margin: 0; font-size: 14px; font-weight: 700; }
+    .sailing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 8px; margin: 0 0 10px; }
+    .sailing-grid .meta-box { background: color-mix(in srgb, var(--surface) 82%, transparent); }
+    .legs { display: grid; gap: 5px; margin-top: 9px; }
+    .leg { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; padding: 7px 9px; border-radius: 9px; background: color-mix(in srgb, var(--surface) 72%, transparent); color: var(--ink-2); font-size: 11.5px; }
+    .leg .leg-no { color: var(--accent); font-family: var(--mono); font-weight: 700; }
+    .leg .leg-meta { color: var(--muted); }
+
+    .booking-context { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, .48fr); gap: 12px; align-items: end; margin-bottom: 12px; }
+    .context-strip { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+    .context-pill { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; flex-wrap: wrap; padding: 5px 9px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2); font-size: 11.5px; overflow-wrap: anywhere; }
+    .context-pill b { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+    .context-pill b { color: var(--ink); font-weight: 650; }
+    .preview-card { margin-top: 14px; padding: 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface-2); }
+    .preview-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 11px; }
+    .preview-head h3 { margin: 0; font-size: 15px; font-weight: 720; }
+    .preview-stamp { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 8px; background: var(--amber-soft); color: var(--amber); font-size: 11px; font-weight: 700; white-space: nowrap; }
+    .check-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; margin: 0 0 10px; }
+    .check-item { min-width: 0; padding: 10px 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+    .check-title { display: flex; align-items: flex-start; gap: 7px; color: var(--ink); font-size: 12px; font-weight: 650; }
+    .check-mark { flex: none; width: 17px; height: 17px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-3); color: var(--muted); font-size: 10px; font-weight: 800; }
+    .check-item[data-status="ok"] .check-mark { background: var(--green-soft); color: var(--green); }
+    .check-item[data-status="missing"] .check-mark { background: var(--red-soft); color: var(--red); }
+    .check-item[data-status="skipped"] .check-mark, .check-item[data-status="optional-missing"] .check-mark { background: var(--amber-soft); color: var(--amber); }
+    .check-detail { margin: 5px 0 0 24px; color: var(--ink-2); font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; }
+    .check-source { margin: 4px 0 0 24px; color: var(--muted); font-size: 10.5px; overflow-wrap: anywhere; }
+    .warn-list { display: grid; gap: 5px; margin: 8px 0 0; padding: 0; list-style: none; }
+    .warn-list li { position: relative; padding-left: 16px; color: var(--ink-2); font-size: 11.5px; line-height: 1.6; }
+    .warn-list li::before { content: ""; position: absolute; left: 1px; top: .58em; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); }
+    .payload-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 8px; margin: 12px 0 0; }
+    .payload-grid .meta-box { background: var(--surface); }
+    details.raw { margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+    details.raw summary { cursor: pointer; padding: 10px 12px; color: var(--ink-2); font-size: 12px; font-weight: 650; user-select: none; }
+    details.raw[open] summary { border-bottom: 1px solid var(--line); }
+    .json-box { margin: 0; padding: 12px 13px; max-height: 310px; overflow: auto; color: var(--ink-2); background: var(--surface-2); font-family: var(--mono); font-size: 10.5px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .ack-area { margin-top: 13px; padding-top: 13px; border-top: 1px solid var(--line); }
+    .ack-label { display: flex; align-items: flex-start; gap: 8px; color: var(--ink-2); font-size: 12px; line-height: 1.6; cursor: pointer; }
+    .ack-label input { margin-top: 3px; width: 15px; height: 15px; accent-color: var(--accent); flex: none; }
+    .confirm-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 11px; }
+    .confirm-hint { color: var(--muted); font-size: 11.5px; }
+    .success-box { margin-top: 13px; padding: 15px; border: 1px solid color-mix(in srgb, var(--green) 28%, var(--line)); border-radius: 15px; background: var(--green-soft); }
+    .success-box h3 { margin: 0; color: var(--green); font-size: 14px; }
+    .success-box p { margin: 5px 0 0; color: var(--ink-2); font-size: 12px; }
+    .success-number { display: inline-block; margin-top: 6px; color: var(--ink); font-family: var(--mono); font-size: 17px; font-weight: 750; }
+
+    .tracking-layout { display: grid; grid-template-columns: minmax(250px, .36fr) minmax(0, .64fr); gap: 14px; align-items: start; }
+    .tracking-side { display: grid; gap: 10px; }
+    .tracking-box { padding: 13px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface-2); }
+    .tracking-box h3 { margin: 0 0 8px; font-size: 13px; font-weight: 700; }
+    .tracking-box form { display: flex; gap: 6px; }
+    .tracking-box .input { min-width: 0; }
+    .order-list { display: grid; gap: 6px; margin-top: 9px; }
+    .order-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 9px 10px; border: 1px solid var(--line);
+      border-radius: 11px; background: var(--surface); color: var(--ink); text-align: left; font-size: 11.5px;
+    }
+    .order-row:hover { border-color: var(--accent); }
+    .order-row.is-selected { border-color: var(--accent); background: var(--accent-soft); }
+    .order-row .order-no { display: block; font-family: var(--mono); font-weight: 650; overflow-wrap: anywhere; }
+    .order-row .order-sub { display: block; margin-top: 2px; color: var(--muted); font-size: 10.5px; }
+    .tracking-detail { min-width: 0; }
+    .tracking-empty { padding: 34px 20px; }
+    .tracking-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+    .tracking-head h3 { margin: 0; font-size: 20px; font-weight: 750; letter-spacing: -.02em; }
+    .tracking-head p { margin: 4px 0 0; color: var(--muted); font-size: 11.5px; }
+    .tracking-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 8px; margin: 0 0 13px; }
+    .subtle-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 15px 0 8px; font-size: 12.5px; font-weight: 700; color: var(--ink); }
+    .timeline { position: relative; display: grid; gap: 0; margin: 0 0 5px; padding-left: 4px; }
+    .timeline-item { position: relative; display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 9px; padding-bottom: 10px; }
+    .timeline-item:last-child { padding-bottom: 0; }
+    .timeline-item::before { content: ""; position: absolute; left: 5px; top: 15px; bottom: -2px; width: 1px; background: var(--line-strong); }
+    .timeline-item:last-child::before { display: none; }
+    .timeline-dot { width: 11px; height: 11px; margin-top: 4px; border-radius: 50%; border: 3px solid var(--surface); background: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .timeline-title { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; color: var(--ink); font-size: 12px; font-weight: 650; }
+    .timeline-time { color: var(--muted); font-size: 10.5px; }
+    .progressbar { height: 7px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+    .progressbar > span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), #38bca8); }
+    .shipment-card { margin-top: 11px; padding: 13px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+    .shipment-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 9px; flex-wrap: wrap; margin-bottom: 8px; }
+    .shipment-head h4 { margin: 0; font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+    .shipment-head p { margin: 2px 0 0; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+    .shipment-meta { display: flex; flex-wrap: wrap; gap: 5px 12px; margin: 7px 0; color: var(--muted); font-size: 11px; }
+    .node-wrap { overflow-x: auto; margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; }
+    .node-table { width: 100%; min-width: 560px; border-collapse: collapse; font-size: 11px; }
+    .node-table th { padding: 7px 9px; text-align: left; background: var(--surface-2); color: var(--muted); font-weight: 650; white-space: nowrap; }
+    .node-table td { padding: 8px 9px; border-top: 1px solid var(--line); vertical-align: top; color: var(--ink-2); }
+    .node-table tr:first-child td { border-top: 0; }
+
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 18px;
+      background: rgba(7, 20, 28, .48); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    }
+    .modal {
+      width: min(590px, 100%); max-height: 88vh; overflow: auto; border-radius: 22px; border: 1px solid var(--line);
+      background: var(--surface); color: var(--ink); box-shadow: 0 30px 90px rgba(0,0,0,.3);
+    }
+    .modal:focus { outline: none; }
+    .modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 19px 20px 13px; border-bottom: 1px solid var(--line); }
+    .modal-head h2 { margin: 0; font-size: 17px; font-weight: 730; letter-spacing: -.015em; text-wrap: balance; }
+    .modal-head p { margin: 4px 0 0; color: var(--muted); font-size: 11.5px; }
+    .modal-x { width: 30px; height: 30px; border: 0; border-radius: 50%; background: var(--surface-2); color: var(--muted); font-size: 20px; line-height: 1; }
+    .modal-body { padding: 15px 20px 4px; }
+    .confirm-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0 0 11px; }
+    .confirm-summary .meta-box { background: var(--surface-2); }
+    .modal-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; padding: 15px 20px 19px; }
+    .danger-note { padding: 11px 12px; border-radius: 12px; background: var(--red-soft); color: var(--ink-2); font-size: 12px; line-height: 1.65; }
+    .danger-note strong { color: var(--red); }
+    .toast {
+      position: fixed; z-index: 120; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: min(520px, calc(100% - 32px));
+      padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font-size: 12.5px;
+      box-shadow: 0 16px 44px rgba(0,0,0,.22);
+    }
+    .toast.error { border-color: color-mix(in srgb, var(--red) 35%, var(--line)); }
+    .toast.ok { border-color: color-mix(in srgb, var(--green) 35%, var(--line)); }
+    .toast[hidden] { display: none; }
+    .footer { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; line-height: 1.65; }
+    .footer strong { color: var(--ink-2); font-weight: 650; }
+
+    @media (max-width: 980px) {
+      .hero { grid-template-columns: 1fr; gap: 18px; padding: 26px; }
+      .hero-context { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .context-card { display: block; }
+      .context-card .ctx-side { margin-top: 4px; max-width: none; text-align: left; }
+      .plan-card { grid-template-columns: 1fr; }
+      .booking-context { grid-template-columns: 1fr 1fr; }
+      .tracking-layout { grid-template-columns: 1fr; }
+      .tracking-side { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+    }
+    @media (max-width: 760px) {
+      .shell { padding: 18px 14px 44px; }
+      .topbar { margin-bottom: 15px; }
+      .hero { padding: 22px 19px; border-radius: 23px; }
+      .hero h1 { font-size: 29px; }
+      .hero-context { display: none; }
+      .context-card { display: flex; }
+      .context-card .ctx-side { max-width: 46%; text-align: right; }
+      .workflow { display: flex; overflow-x: auto; margin-bottom: 13px; top: 6px; scrollbar-width: none; }
+      .workflow::-webkit-scrollbar { display: none; }
+      .flow-step { flex: 0 0 172px; }
+      .stage { padding: 18px 15px 18px; border-radius: 20px; }
+      .stage-head h2 { font-size: 20px; }
+      .stage-head-side { margin-left: 50px; width: 100%; }
+      .plan-side { grid-template-columns: 1fr 1fr; }
+      .booking-context { grid-template-columns: 1fr; }
+      .tracking-side { grid-template-columns: 1fr; }
+      .query-bar { padding: 11px; }
+      .query-bar .submit-wrap { margin-left: 0; width: 100%; }
+      .query-bar .submit-wrap .btn { flex: 1; }
+      .preview-card { padding: 13px; }
+      .confirm-summary { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 480px) {
+      .brand-copy strong { font-size: 16px; }
+      .chip { font-size: 10.5px; }
+      .modal-head h2 { font-size: 16px; }
+      .hero h1 { font-size: 26px; }
+      .hero-lead { font-size: 13.5px; }
+      .route-large strong { font-size: 29px; }
+      .plan-side { grid-template-columns: 1fr; }
+      .plan-controls { align-items: stretch; }
+      .plan-controls .btn { width: 100%; }
+      .field, .field.grow { flex-basis: 100%; }
+      .input.slim { width: 100%; }
+      .seg { width: 100%; overflow-x: auto; }
+      .seg-btn { flex: 1 0 auto; }
+      .confirm-row .btn { width: 100%; }
+      .stage-head-side { margin-left: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition: none !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app" aria-busy="true">
+    <div class="shell">
+      <div class="loading"><span class="spinner"></span>正在打开本地协同台…</div>
+    </div>
+  </div>
+  <div id="modal-root"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script>
+    (() => {
+      'use strict';
+      const STORE_KEY = 'jusgo.ocean-workbench.v1';
+      const PLAN_STATUS = { PENDING_CONFIRM: '待确认', CONFIRMED: '已确认', CANCELLED: '已取消', DRAFT: '草稿' };
+      const BOOKING_STATUS = {
+        DRAFT: '草稿', INQUIRY: '询价中', BOOKING: '订舱中', EXPORT_EXECUTION: '出口执行', IN_TRANSIT: '在途',
+        DESTINATION_EXECUTION: '目的港执行', TRANSPORT_COMPLETED: '运输完成', FINANCIAL_RECONCILIATION: '财务对账',
+        CLOSED: '已关闭', EXCEPTION: '异常',
+      };
+      const SUB_STATUS = {
+        DRAFT: '草稿', PENDING_QUOTE: '待报价', PENDING_ACCEPT: '待接受', QUOTE_EXPIRED: '报价已过期',
+        ACCEPTED: '已接受', SO_ISSUED: '已放 SO', SI_SUBMITTED: 'SI 已提交', VGM_SUBMITTED: 'VGM 已提交',
+        CONTAINER_LOADED: '已装柜', INSURED: '已投保', BOOKING_FAILED: '订舱失败', CONTAINER_RETURN_OVERDUE: '还柜超期',
+        QUOTED: '已报价', TRUCK_DISPATCHED: '已派车', CUSTOMS_DECLARED: '已报关', CUSTOMS_RELEASED: '已放行',
+        CARGO_LOADED: '已装船', CARGO_WAREHOUSE_IN: '货物进仓', CONSOLIDATION_COMPLETED: '拼箱完成',
+        GATE_IN: '重箱进港', VESSEL_BERTHED: '船舶已靠港', DEPARTED: '已离港', CARGO_ARRIVAL: '已抵港',
+        CONTAINER_DISCHARGE: '集装箱卸载', DEVANNING_COMPLETED: '拆箱完成',
+      };
+      const NODE_STATUS = {
+        COMPLETED: '已完成', IN_PROGRESS: '进行中', PENDING: '待处理', AT_RISK: '有风险',
+        DELAYED: '已延误', EXCEPTION: '异常', SKIPPED: '已跳过', OVERDUE: '已超期',
+      };
+      const PROGRESS_STATUS = {
+        NO_SHIPMENTS: '未关联运单', NORMAL: '正常', IN_PROGRESS: '进行中', AT_RISK: '有风险',
+        DELAYED: '已延误', EXCEPTION: '异常', COMPLETED: '已完成', BOOKED: '已订舱', LOADED: '已装船',
+        DEPARTED: '已离港', IN_TRANSIT: '在途', ARRIVED: '已到港', CLEARED: '已清关', DELIVERED: '已交付',
+        CANCELLED: '已取消',
+      };
+      const TIMELINE_STATUS = Object.assign({}, BOOKING_STATUS, SUB_STATUS);
+      const PLAN_MODE = { TPM_SEA: '海运' };
+      const PLAN_CARRIER_MODE = { FULL_CHAIN: '全链路' };
+      const PLAN_SERVICE_MODE = { SEL_P2P: '港到港' };
+
+      const state = {
+        boot: null,
+        csrf: '',
+        bootError: '',
+        plans: [],
+        plansMeta: null,
+        plansLoading: false,
+        plansError: '',
+        planId: '',
+        plan: null,
+        planLoading: false,
+        planError: '',
+        planEtdDate: '',
+        relatedOrders: [],
+        referenceOrder: null,
+        relatedOrderErrors: [],
+        schedules: { loading: false, error: '', data: null, rows: [], mode: '', page: 0, query: null, fetchedAt: '' },
+        scheduleFilters: { weeks: 8, transit: '', carrier: '', mode: 'plan', page: 0 },
+        selectedSolution: '',
+        scheduleDetail: { loading: false, error: '', code: '', data: null },
+        templateOrderId: '',
+        forwarderId: '',
+        forwarders: null,
+        forwardersLoading: false,
+        forwardersError: '',
+        preview: null,
+        previewLoading: false,
+        previewError: '',
+        ack: false,
+        modalOpen: false,
+        commit: { phase: 'idle' },
+        lastCreated: null,
+        trackingId: '',
+        tracking: null,
+        trackingLoading: false,
+        trackingError: '',
+        orderSearch: { input: '', rows: [], searched: false, loading: false, error: '' },
+        scrollTarget: '',
+        subToastTimer: null,
+      };
+
+      function esc(value) {
+        return String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+      }
+
+      function readPersisted() {
+        try {
+          const parsed = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+          return parsed && typeof parsed === 'object' ? parsed : {};
+        } catch (_) {
+          return {};
+        }
+      }
+
+      function persist() {
+        try {
+          localStorage.setItem(STORE_KEY, JSON.stringify({
+            planId: state.planId || '',
+            templateOrderId: state.templateOrderId || '',
+            forwarderId: state.forwarderId || '',
+            solutionCode: state.selectedSolution || '',
+            trackingId: state.trackingId || '',
+          }));
+        } catch (_) {
+          // Persisting is a convenience; the workflow still works without storage.
+        }
+      }
+
+      async function api(path, options) {
+        const opts = options || {};
+        const method = opts.method || 'GET';
+        const headers = { Accept: 'application/json' };
+        let body;
+        if (method === 'POST') {
+          headers['Content-Type'] = 'application/json';
+          headers['X-Workbench-Token'] = state.csrf;
+          body = JSON.stringify(opts.body || {});
+        }
+        let response;
+        try {
+          response = await fetch(path, { method, headers, body, cache: 'no-store' });
+        } catch (error) {
+          const wrapped = new Error('无法连接本地桥接服务，请确认 bridge.py 仍在运行。');
+          wrapped.code = 'BRIDGE_UNREACHABLE';
+          throw wrapped;
+        }
+        let payload = null;
+        try {
+          payload = await response.json();
+        } catch (_) {
+          payload = null;
+        }
+        if (!response.ok || !payload || payload.ok !== true) {
+          const detail = payload && payload.error ? payload.error : {};
+          const error = new Error(detail.message || ('本地桥接服务返回 HTTP ' + response.status));
+          error.code = detail.code || 'HTTP_' + response.status;
+          error.status = response.status;
+          throw error;
+        }
+        return payload.data;
+      }
+
+      function fmtTime(value) {
+        if (value === null || value === undefined || value === '') return '—';
+        if (typeof value === 'number' && Number.isFinite(value)) {
+          try {
+            const parts = new Intl.DateTimeFormat('en-CA', {
+              timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+              hour: '2-digit', minute: '2-digit', hour12: false,
+            }).formatToParts(new Date(value));
+            const get = (type) => (parts.find((part) => part.type === type) || {}).value || '';
+            return get('year') + '-' + get('month') + '-' + get('day') + ' ' + get('hour') + ':' + get('minute');
+          } catch (_) {
+            return String(value);
+          }
+        }
+        const raw = String(value);
+        if (/^\d{4}-\d{2}-\d{2}T/.test(raw)) return raw.replace('T', ' ').replace(/\.\d+$/, '').slice(0, 16);
+        return raw;
+      }
+
+      function fmtSchedTime(value, zone) {
+        const base = fmtTime(value);
+        if (base === '—' || !zone) return base;
+        const z = String(zone).trim();
+        return base + ' · UTC' + (/^[+-]/.test(z) ? z : '+' + z);
+      }
+
+      function plain(value) {
+        return value === null || value === undefined || value === '' ? '—' : String(value);
+      }
+
+      function num(value) {
+        return value === null || value === undefined || value === '' ? '—' : String(value);
+      }
+
+      function toneFor(code) {
+        const c = String(code || '').toUpperCase();
+        if (['CONFIRMED', 'COMPLETED', 'TRANSPORT_COMPLETED', 'CLOSED', 'OK', 'VALID', 'NORMAL', 'DELIVERED', 'ACCEPTED', 'SO_ISSUED'].includes(c)) return 'green';
+        if (['EXCEPTION', 'FAILED', 'ERROR', 'CANCELLED', 'QUOTE_EXPIRED', 'BOOKING_FAILED', 'CONTAINER_RETURN_OVERDUE', 'OVERDUE'].includes(c)) return 'red';
+        if (['AT_RISK', 'DELAYED', 'WARNING', 'PENDING', 'PENDING_CONFIRM', 'PENDING_QUOTE', 'PENDING_ACCEPT', 'DRAFT'].includes(c)) return 'amber';
+        if (['INQUIRY', 'BOOKING', 'IN_TRANSIT', 'IN_PROGRESS', 'EXPORT_EXECUTION', 'DESTINATION_EXECUTION', 'IN_PROGRESS'].includes(c)) return 'blue';
+        if (['NO_SHIPMENTS'].includes(c)) return 'gray';
+        return 'gray';
+      }
+
+      function badge(code, map) {
+        if (!code) return '<span class="badge">—</span>';
+        return '<span class="badge ' + toneFor(code) + '" title="' + esc(code) + '">' + esc((map && map[code]) || code) + '</span>';
+      }
+
+      function tag(label, value) {
+        return '<span class="tag"><span class="muted">' + esc(label) + '</span>&nbsp;' + esc(value) + '</span>';
+      }
+
+      function metaBox(label, value, cls) {
+        return '<div class="meta-box ' + (cls || '') + '"><dt>' + esc(label) + '</dt><dd>' + value + '</dd></div>';
+      }
+
+      function statusPill(label, tone) {
+        return '<span class="stage-status ' + (tone || '') + '"><span class="dot"></span>' + esc(label) + '</span>';
+      }
+
+      function note(kind, html) {
+        return '<div class="note ' + (kind || '') + '">' + html + '</div>';
+      }
+
+      function containerText(containers) {
+        if (!Array.isArray(containers) || !containers.length) return '—';
+        return containers.map((c) => {
+          const qty = c.quantity || c.containerQty || c.containerQty || '';
+          const type = c.containerType || (c.containerSizeCode || '').replace('CTT_', '') || '';
+          const cat = c.containerCategory || (c.needShipperOwnContainer ? 'SOC' : '');
+          return [qty, type, cat].filter(Boolean).join(' ');
+        }).join('；');
+      }
+
+      function formatRawTime(value) {
+        return value === null || value === undefined || value === '' ? '—' : fmtTime(value);
+      }
+
+      function maybeScroll(target) {
+        if (!target) return;
+        state.scrollTarget = target;
+      }
+
+      function scrollToStage(id) {
+        const el = document.getElementById(id);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+
+      function showToast(message, kind) {
+        const el = document.getElementById('toast');
+        if (!el) return;
+        el.textContent = message;
+        el.className = 'toast ' + (kind || '');
+        el.hidden = false;
+        if (state.subToastTimer) clearTimeout(state.subToastTimer);
+        state.subToastTimer = setTimeout(() => { el.hidden = true; state.subToastTimer = null; }, 3600);
+      }
+
+      function replaceState(current, patch) {
+        for (const [key, value] of Object.entries(patch)) {
+          const targetKey = key.startsWith('schedules.') ? 'schedules'
+            : key.startsWith('scheduleDetail.') ? 'scheduleDetail'
+              : key.startsWith('scheduleFilters.') ? 'scheduleFilters'
+                : key.startsWith('tracking.') ? 'tracking'
+                  : key.startsWith('commit.') ? 'commit'
+                    : key.startsWith('orderSearch.') ? 'orderSearch'
+                      : key;
+          const subKey = key.includes('.') ? key.split('.').slice(1).join('.') : null;
+          if (subKey) {
+            if (targetKey === 'tracking' && !current.tracking) current.tracking = {};
+            current[targetKey] = Object.assign({}, current[targetKey] || {}, { [subKey]: value });
+          } else {
+            current[key] = value;
+          }
+        }
+      }
+
+      function stepStatus() {
+        const planReady = Boolean(state.plan);
+        const planState = state.planError ? 'skipped' : state.planLoading ? 'active' : planReady ? 'done' : 'pending';
+        let scheduleState = 'pending';
+        let scheduleSub = '等待计划';
+        if (state.selectedSolution) {
+          scheduleState = 'done';
+          scheduleSub = state.selectedSolution.length > 20 ? state.selectedSolution.slice(0, 20) + '…' : state.selectedSolution;
+        } else if (state.schedules.loading) {
+          scheduleState = 'active';
+          scheduleSub = '正在查询…';
+        } else if (state.schedules.error) {
+          scheduleState = 'skipped';
+          scheduleSub = '查询失败';
+        } else if (state.schedules.data) {
+          const total = Number(state.schedules.data.totalElements || 0);
+          scheduleState = total > 0 ? 'done' : 'skipped';
+          scheduleSub = total > 0 ? (total + ' 条候选') : '0 条 · 可直接按计划';
+        } else if (planReady) {
+          scheduleState = 'active';
+          scheduleSub = '待查询';
+        }
+        let bookingState = 'pending';
+        let bookingSub = '尚未生成预览';
+        if (state.lastCreated) {
+          bookingState = 'done';
+          bookingSub = state.lastCreated.orderNumber || ('ID ' + state.lastCreated.orderId);
+        } else if (state.preview) {
+          bookingState = state.preview.ready ? 'active' : 'skipped';
+          bookingSub = state.preview.ready ? '预览待确认' : '预览缺少字段';
+        } else if (state.previewLoading) {
+          bookingState = 'active';
+          bookingSub = '正在生成预览…';
+        }
+        let trackingState = 'pending';
+        let trackingSub = '待选择订舱单';
+        if (state.trackingLoading) {
+          trackingState = 'active';
+          trackingSub = '正在读取追踪…';
+        } else if (state.tracking && state.tracking.order) {
+          trackingState = 'active';
+          const status = PROGRESS_STATUS[state.tracking.order.status] || BOOKING_STATUS[state.tracking.order.status] || state.tracking.order.status;
+          trackingSub = status || '已加载';
+        } else if (state.trackingError) {
+          trackingState = 'skipped';
+          trackingSub = '读取失败';
+        } else if (state.trackingId) {
+          trackingState = 'active';
+          trackingSub = '待读取';
+        }
+        return {
+          plan: { state: planState, sub: state.plan ? state.plan.planNo : (state.planError ? '读取失败' : '选择计划') },
+          schedule: { state: scheduleState, sub: scheduleSub },
+          booking: { state: bookingState, sub: bookingSub },
+          tracking: { state: trackingState, sub: trackingSub },
+        };
+      }
+
+      function inferToneFromStep(value) {
+        if (value === 'done') return 'ok';
+        if (value === 'active') return 'info';
+        if (value === 'skipped') return 'warn';
+        return '';
+      }
+
+      async function refreshPlanList(options) {
+        const opts = options || {};
+        state.plansLoading = true;
+        state.plansError = '';
+        if (!opts.silent) render();
+        try {
+          const data = await api('/api/plans?page=1');
+          const result = data && data.result ? data.result : {};
+          state.plans = Array.isArray(result.content) ? result.content : [];
+          state.plansMeta = result;
+        } catch (error) {
+          state.plansError = error.message || String(error);
+          state.plansLoading = false;
+          render();
+          return;
+        }
+        state.plansLoading = false;
+        const saved = readPersisted();
+        if (opts.selectPlan) {
+          await loadPlan(opts.selectPlan, { restore: opts.restore || {} });
+          return;
+        }
+        const chosen = state.plans.find((p) => String(p.id) === String(saved.planId)) || state.plans[0];
+        if (chosen) {
+          await loadPlan(chosen.id, { restore: saved, initial: true });
+        } else {
+          state.planId = '';
+          render();
+        }
+      }
+
+      async function loadPlan(planId, options) {
+        const opts = options || {};
+        if (state.commit.phase === 'submitting') return;
+        const restore = opts.restore || {};
+        state.planId = String(planId || '');
+        state.plan = null;
+        state.planError = '';
+        state.planLoading = true;
+        state.planEtdDate = '';
+        state.relatedOrders = [];
+        state.referenceOrder = null;
+        state.relatedOrderErrors = [];
+        state.templateOrderId = '';
+        state.forwarderId = '';
+        state.forwarders = null;
+        state.schedules = { loading: false, error: '', data: null, rows: [], mode: '', page: 0, query: null, fetchedAt: '' };
+        state.scheduleDetail = { loading: false, error: '', code: '', data: null };
+        state.selectedSolution = '';
+        state.trackingId = opts.initial ? String(restore.trackingId || '') : '';
+        state.tracking = null;
+        state.lastCreated = null;
+        state.preview = null;
+        state.previewError = '';
+        state.previewLoading = false;
+        state.ack = false;
+        state.modalOpen = false;
+        state.commit = { phase: 'idle' };
+        state.scrollTarget = '';
+        persist();
+        render();
+        try {
+          const ctx = await api('/api/plan?id=' + encodeURIComponent(state.planId));
+          state.plan = ctx.plan;
+          state.relatedOrders = Array.isArray(ctx.relatedOrders) ? ctx.relatedOrders : [];
+          state.referenceOrder = ctx.referenceOrder || null;
+          state.relatedOrderErrors = Array.isArray(ctx.relatedOrderErrors) ? ctx.relatedOrderErrors : [];
+          state.planEtdDate = ctx.planEtdDate || '';
+          const savedTemplate = opts.initial ? String(restore.templateOrderId || '') : '';
+          if (savedTemplate && state.relatedOrders.some((row) => String(row.id) === savedTemplate)) {
+            state.templateOrderId = savedTemplate;
+          } else if (state.relatedOrders.length) {
+            state.templateOrderId = String(state.relatedOrders[0].id);
+          }
+          state.forwarderId = opts.initial ? String(restore.forwarderId || '') : '';
+          state.planLoading = false;
+          state.planError = '';
+          persist();
+          render();
+          await runSchedules('plan', { restoreSolution: opts.initial ? String(restore.solutionCode || '') : '' });
+          if (!state.templateOrderId) await loadForwarders();
+          if (state.trackingId) {
+            await loadTracking(state.trackingId, { silent: true });
+            render();
+          }
+        } catch (error) {
+          state.planLoading = false;
+          state.planError = error.message || String(error);
+          render();
+        }
+      }
+
+      function currentScheduleFormValues() {
+        const form = document.querySelector('[data-form="schedules"]');
+        if (!form) return { weeks: state.scheduleFilters.weeks || 8, transit: state.scheduleFilters.transit || '', carrier: state.scheduleFilters.carrier || '' };
+        const fd = new FormData(form);
+        const weeks = Number(fd.get('weeks') || state.scheduleFilters.weeks || 8);
+        return {
+          weeks: Number.isFinite(weeks) ? weeks : 8,
+          transit: String(fd.get('transit') || ''),
+          carrier: String(fd.get('carrier') || '').trim(),
+        };
+      }
+
+      function parseSchedTime(value) {
+        if (!value) return Infinity;
+        const ms = Date.parse(String(value));
+        return Number.isNaN(ms) ? Infinity : ms;
+      }
+
+      function rankedRows(rows) {
+        const preferDirect = Boolean(state.referenceOrder && state.referenceOrder.isDirect);
+        return rows.map((row) => {
+          const direct = !(Number(row.isTransit) === 1);
+          const etd = parseSchedTime(row.etd || row.staticEtd);
+          const eta = parseSchedTime(row.eta || row.staticEta);
+          return Object.assign({}, row, { _direct: direct, _etdMs: etd, _etaMs: eta });
+        }).sort((a, b) => {
+          if (preferDirect && a._direct !== b._direct) return a._direct ? -1 : 1;
+          if (a._etaMs !== b._etaMs) return a._etaMs - b._etaMs;
+          if (a._etdMs !== b._etdMs) return a._etdMs - b._etdMs;
+          return String(a.solutionCode || '').localeCompare(String(b.solutionCode || ''));
+        });
+      }
+
+      async function runSchedules(mode, options) {
+        const opts = options || {};
+        if (!state.plan || state.commit.phase === 'submitting') return;
+        const formValues = currentScheduleFormValues();
+        const nextMode = mode || state.scheduleFilters.mode || 'plan';
+        const page = Number.isInteger(opts.page) ? opts.page : 0;
+        state.scheduleFilters = { weeks: formValues.weeks, transit: formValues.transit, carrier: formValues.carrier, mode: nextMode, page };
+        if (!opts.restoreSolution) {
+          state.selectedSolution = '';
+          state.scheduleDetail = { loading: false, error: '', code: '', data: null };
+          resetPreview();
+        } else {
+          state.selectedSolution = state.selectedSolution || '';
+        }
+        state.schedules = { loading: true, error: '', data: null, rows: [], mode: nextMode, page, query: null, fetchedAt: '' };
+        render();
+        const pol = String((state.plan.segments || []).find((seg) => seg && seg.polCode && seg.podCode)?.polCode || '').toUpperCase();
+        const pod = String((state.plan.segments || []).find((seg) => seg && seg.polCode && seg.podCode)?.podCode || '').toUpperCase();
+        if (!pol || !pod) {
+          state.schedules.loading = false;
+          state.schedules.error = '运输计划缺少起运港或目的港，无法查询船期。';
+          render();
+          return;
+        }
+        const etd = nextMode === 'plan' ? state.planEtdDate : nextMode === 'today' ? state.boot.today : '';
+        const params = new URLSearchParams({ pol, pod, page: String(page), size: '20' });
+        if (etd) {
+          params.set('etd', etd);
+          params.set('weeksOut', String(formValues.weeks));
+        }
+        if (formValues.transit) params.set('transit', formValues.transit);
+        if (formValues.carrier) params.set('carrier', formValues.carrier);
+        try {
+          const data = await api('/api/schedules?' + params.toString());
+          const rows = rankedRows(Array.isArray(data.content) ? data.content : []);
+          state.schedules = {
+            loading: false, error: '', data, rows, mode: nextMode, page, fetchedAt: new Date().toISOString(),
+            query: { pol, pod, etd, weeks: etd ? formValues.weeks : null, transit: formValues.transit, carrier: formValues.carrier, page, size: 20 },
+          };
+          const restoreCode = String(opts.restoreSolution || '');
+          if (restoreCode && rows.some((row) => String(row.solutionCode) === restoreCode)) {
+            await selectSchedule(restoreCode, { silent: true, noReset: true });
+          } else if (restoreCode) {
+            state.selectedSolution = '';
+          }
+          persist();
+          render();
+        } catch (error) {
+          state.schedules = { loading: false, error: error.message || String(error), data: null, rows: [], mode: nextMode, page, query: null, fetchedAt: '' };
+          render();
+        }
+      }
+
+      async function selectSchedule(code, options) {
+        const opts = options || {};
+        if (!code || state.commit.phase === 'submitting') return;
+        if (!opts.noReset) resetPreview();
+        state.selectedSolution = String(code);
+        state.scheduleDetail = { loading: true, error: '', code: String(code), data: null };
+        persist();
+        if (!opts.silent) render();
+        try {
+          const data = await api('/api/schedule-detail?solutionCode=' + encodeURIComponent(code));
+          state.scheduleDetail = { loading: false, error: '', code: String(code), data };
+        } catch (error) {
+          state.scheduleDetail = { loading: false, error: error.message || String(error), code: String(code), data: null };
+        }
+        if (!opts.silent) render();
+      }
+
+      function clearSchedule() {
+        if (state.commit.phase === 'submitting') return;
+        state.selectedSolution = '';
+        state.scheduleDetail = { loading: false, error: '', code: '', data: null };
+        resetPreview();
+        persist();
+        render();
+      }
+
+      function resetPreview() {
+        if (state.commit.phase === 'submitting') return;
+        state.preview = null;
+        state.previewError = '';
+        state.previewLoading = false;
+        state.ack = false;
+        state.modalOpen = false;
+        state.commit = { phase: 'idle' };
+      }
+
+      async function loadForwarders() {
+        if (state.forwarders || state.forwardersLoading) return;
+        state.forwardersLoading = true;
+        state.forwardersError = '';
+        render();
+        try {
+          const data = await api('/api/forwarders');
+          state.forwarders = Array.isArray(data.rows) ? data.rows : [];
+        } catch (error) {
+          state.forwardersError = error.message || String(error);
+        }
+        state.forwardersLoading = false;
+        render();
+      }
+
+      async function changeTemplate(value) {
+        if (state.commit.phase === 'submitting') return;
+        state.templateOrderId = String(value || '');
+        if (state.templateOrderId) state.forwarderId = '';
+        resetPreview();
+        persist();
+        render();
+        if (!state.templateOrderId) await loadForwarders();
+      }
+
+      function changeForwarder(value) {
+        if (state.commit.phase === 'submitting') return;
+        state.forwarderId = String(value || '');
+        resetPreview();
+        persist();
+        render();
+      }
+
+      async function makePreview() {
+        if (!state.plan || state.previewLoading || state.commit.phase === 'submitting') return;
+        if (!state.templateOrderId && !state.forwarderId) {
+          showToast('请先选择参考订舱单，或手选一个订舱货代。', 'error');
+          await loadForwarders();
+          return;
+        }
+        state.previewLoading = true;
+        state.previewError = '';
+        state.preview = null;
+        state.ack = false;
+        state.modalOpen = false;
+        state.commit = { phase: 'idle' };
+        render();
+        const body = { planId: state.planId };
+        if (state.selectedSolution) body.solutionCode = state.selectedSolution;
+        if (state.templateOrderId) body.templateOrderId = state.templateOrderId;
+        if (!state.templateOrderId && state.forwarderId) body.forwarderId = state.forwarderId;
+        try {
+          state.preview = await api('/api/booking/preview', { method: 'POST', body });
+          state.previewError = '';
+        } catch (error) {
+          state.preview = null;
+          state.previewError = error.message || String(error);
+        }
+        state.previewLoading = false;
+        state.ack = false;
+        state.commit = { phase: 'idle' };
+        render();
+        scrollToStage('stage-booking');
+      }
+
+      function toggleAck(value) {
+        if (state.commit.phase === 'submitting') return;
+        state.ack = Boolean(value);
+        render();
+      }
+
+      function openConfirm() {
+        if (!state.preview || !state.preview.ready || !state.ack || state.commit.phase === 'submitting') return;
+        state.modalOpen = true;
+        render();
+      }
+
+      function closeModal() {
+        if (state.commit.phase === 'submitting') return;
+        state.modalOpen = false;
+        render();
+      }
+
+      async function confirmCommit() {
+        if (!state.preview || state.commit.phase === 'submitting') return;
+        const proposalId = state.preview.proposalId;
+        state.commit = { phase: 'submitting', proposalId };
+        render();
+        try {
+          const data = await api('/api/booking/commit', { method: 'POST', body: { proposalId, confirmed: true } });
+          state.modalOpen = false;
+          if (data.status === 'created') {
+            state.commit = { phase: 'created', proposalId, data };
+            state.lastCreated = {
+              orderId: String(data.orderId),
+              orderNumber: data.orderNumber || '',
+              planNo: data.planNo || '',
+              solutionCode: data.solutionCode || '',
+              createdAt: Date.now(),
+            };
+            if (data.detail && data.detail.id) {
+              const existing = state.relatedOrders.filter((row) => String(row.id) !== String(data.detail.id));
+              state.relatedOrders = [data.detail, ...existing];
+            } else if (data.orderId) {
+              state.relatedOrders = [{
+                id: data.orderId, orderNumber: data.orderNumber || '', status: 'DRAFT',
+                portOfLoading: state.preview.payload.portOfLoading, portOfDischarge: state.preview.payload.portOfDischarge,
+                etd: state.preview.payload.etd, eta: state.preview.payload.eta,
+              }, ...state.relatedOrders.filter((row) => String(row.id) !== String(data.orderId))];
+            }
+            state.trackingId = String(data.orderId);
+            state.ack = false;
+            persist();
+            render();
+            showToast('订舱单草稿已创建：' + (data.orderNumber || data.orderId), 'ok');
+            await loadTracking(state.trackingId);
+            scrollToStage('stage-tracking');
+          } else {
+            const uncertain = Boolean(data.uncertain);
+            state.commit = { phase: uncertain ? 'unknown' : 'failed', proposalId, data };
+            state.ack = false;
+            render();
+            scrollToStage('stage-booking');
+            showToast(uncertain ? '提交结果未确认，请先核对关联订舱单，不要直接重试。' : ('创建未成功：' + (data.message || data.code || '未知错误')), 'error');
+          }
+        } catch (error) {
+          state.modalOpen = false;
+          state.commit = { phase: 'unknown', proposalId, data: { message: error.message || String(error), code: error.code || 'REQUEST_FAILED', uncertain: true } };
+          state.ack = false;
+          render();
+          scrollToStage('stage-booking');
+          showToast('提交响应未确认，请先核对 UAT 是否已生成订舱单，不要直接重试。', 'error');
+        }
+      }
+
+      async function refreshRelatedOrders() {
+        if (!state.planId) return;
+        try {
+          const ctx = await api('/api/plan?id=' + encodeURIComponent(state.planId));
+          state.relatedOrders = Array.isArray(ctx.relatedOrders) ? ctx.relatedOrders : [];
+          if (ctx.referenceOrder) state.referenceOrder = ctx.referenceOrder;
+          state.relatedOrderErrors = Array.isArray(ctx.relatedOrderErrors) ? ctx.relatedOrderErrors : [];
+          showToast('已重新读取本计划的订舱单。', 'ok');
+        } catch (error) {
+          showToast('刷新关联订舱单失败：' + (error.message || String(error)), 'error');
+        }
+        render();
+      }
+
+      async function loadTracking(orderId, options) {
+        const opts = options || {};
+        if (!orderId) return;
+        state.trackingId = String(orderId);
+        state.trackingLoading = true;
+        state.trackingError = '';
+        persist();
+        if (!opts.silent) render();
+        try {
+          const data = await api('/api/tracking?id=' + encodeURIComponent(state.trackingId));
+          state.tracking = data;
+          state.trackingLoading = false;
+          state.trackingError = '';
+        } catch (error) {
+          state.tracking = null;
+          state.trackingLoading = false;
+          state.trackingError = error.message || String(error);
+        }
+        persist();
+        if (!opts.silent) render();
+      }
+
+      async function trackOrder(orderId) {
+        if (!orderId) return;
+        if (state.commit.phase === 'submitting') return;
+        await loadTracking(orderId, { silent: false });
+        scrollToStage('stage-tracking');
+      }
+
+      function refreshTracking() {
+        if (!state.trackingId || state.trackingLoading) return;
+        loadTracking(state.trackingId, { silent: false });
+      }
+
+      async function searchOrders() {
+        const form = document.querySelector('[data-form="order-search"]');
+        if (form) {
+          const fd = new FormData(form);
+          state.orderSearch.input = String(fd.get('q') || '').trim();
+        }
+        if (!state.orderSearch.input) {
+          state.orderSearch.error = '请输入订舱单号进行查找。';
+          state.orderSearch.rows = [];
+          state.orderSearch.searched = true;
+          render();
+          return;
+        }
+        state.orderSearch.loading = true;
+        state.orderSearch.error = '';
+        state.orderSearch.searched = true;
+        state.orderSearch.rows = [];
+        render();
+        try {
+          const data = await api('/api/orders?orderNumber=' + encodeURIComponent(state.orderSearch.input) + '&page=0&size=20');
+          state.orderSearch.rows = Array.isArray(data.content) ? data.content : [];
+          state.orderSearch.loading = false;
+          render();
+          if (state.orderSearch.rows.length === 1) {
+            await loadTracking(state.orderSearch.rows[0].id);
+            scrollToStage('stage-tracking');
+          }
+        } catch (error) {
+          state.orderSearch.loading = false;
+          state.orderSearch.error = error.message || String(error);
+          render();
+        }
+      }
+
+      function skipSchedule() {
+        if (state.commit.phase === 'submitting') return;
+        state.selectedSolution = '';
+        state.scheduleDetail = { loading: false, error: '', code: '', data: null };
+        resetPreview();
+        persist();
+        render();
+        scrollToStage('stage-booking');
+      }
+
+      function renderTopbar() {
+        const ready = state.boot && !state.bootError;
+        return '<header class="topbar">' +
+          '<div class="brand">' +
+            '<div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17h18l-2.2 3H5.2L3 17Z"/><path d="M6 17V9h12v8M9 9V6h6v3"/><path d="M4 21c1.4 0 2.1-.8 2.8-1.5M9.2 21c1.4 0 2.1-.8 2.8-1.5M14.4 21c1.4 0 2.1-.8 2.8-1.5M19.6 21c1.1 0 1.7-.5 2.4-1.2"/></svg></div>' +
+            '<div class="brand-copy"><strong>JusGo 国际海运 TMS</strong><small>Ocean workflow · local bridge</small></div>' +
+          '</div>' +
+          '<div class="top-meta">' +
+            '<span class="chip"><span class="dot"></span>本地桥接 127.0.0.1</span>' +
+            '<span class="chip">' + (ready ? 'UAT · 真实数据' : '正在连接') + '</span>' +
+            '<span class="chip">仅创建草稿 · 不自动提交</span>' +
+          '</div>' +
+        '</header>';
+      }
+
+      function renderHero() {
+        const planName = state.plan ? state.plan.planNo : '未选择计划';
+        const planSide = state.plan ? ((PLAN_STATUS[state.plan.status] || state.plan.status || '已载入') + ' · 4PL UAT') : '待载入';
+        const selectedRow = state.schedules.rows.find((row) => String(row.solutionCode) === String(state.selectedSolution));
+        const sailingLabel = state.selectedSolution ? state.selectedSolution : '未选择船期';
+        const sailingSide = state.selectedSolution
+          ? ((selectedRow && (selectedRow.vessel || selectedRow.scac || selectedRow.carriercd)) ? (selectedRow.vessel || selectedRow.scac || selectedRow.carriercd) : '已锁定')
+          : (state.schedules.data ? (Number(state.schedules.data.totalElements || 0) === 0 ? '无候选班期' : (state.schedules.rows.length + ' 条候选')) : '待查询');
+        const bookingLabel = state.lastCreated ? (state.lastCreated.orderNumber || ('ID ' + state.lastCreated.orderId)) : (state.preview ? '订舱预览' : '未生成订舱单');
+        const bookingSide = state.lastCreated ? 'DRAFT · 未提交' : (state.preview ? (state.preview.ready ? '待确认' : '缺少字段') : '订舱步骤');
+        return '<section class="hero" aria-label="流程概览">' +
+          '<div>' +
+            '<p class="hero-eyebrow">Connected business flow · plan to tracking</p>' +
+            '<h1>计划、船期、订舱与追踪，<br>在同一页接起来。</h1>' +
+            '<p class="hero-lead">不用在对话里一步一停。选定运输计划后，船期候选、订舱草稿、写入确认与运输追踪会沿着同一条业务链路持续保留上下文。</p>' +
+            '<div class="hero-badges"><span class="hero-badge">4PL UAT 运输计划</span><span class="hero-badge">JusGo UAT 船期</span><span class="hero-badge">JusGo UAT 订舱</span><span class="hero-badge">只创建草稿</span></div>' +
+          '</div>' +
+          '<div class="hero-context">' +
+            '<div class="context-card"><div><small>01 · 当前计划</small><strong>' + esc(planName) + '</strong></div><div class="ctx-side">' + esc(planSide) + '</div></div>' +
+            '<div class="context-card"><div><small>02 · 当前船期</small><strong>' + esc(sailingLabel) + '</strong></div><div class="ctx-side">' + esc(sailingSide) + '</div></div>' +
+            '<div class="context-card"><div><small>03 · 当前订舱</small><strong>' + esc(bookingLabel) + '</strong></div><div class="ctx-side">' + esc(bookingSide) + '</div></div>' +
+            '<div class="context-card"><div><small>04 · 追踪闭环</small><strong>' + esc(state.trackingId ? ('订舱单 ID ' + state.trackingId) : '选择订舱单后加载') + '</strong></div><div class="ctx-side">' + esc(state.tracking && state.tracking.order ? (BOOKING_STATUS[state.tracking.order.status] || state.tracking.order.status) : 'JusGo 进度与节点') + '</div></div>' +
+          '</div>' +
+        '</section>';
+      }
+
+      function renderWorkflow() {
+        const steps = stepStatus();
+        const items = [
+          ['plan', '01', '运输计划', steps.plan.sub],
+          ['schedule', '02', '船期推荐', steps.schedule.sub],
+          ['booking', '03', '订舱草稿', steps.booking.sub],
+          ['tracking', '04', '订舱追踪', steps.tracking.sub],
+        ];
+        return '<nav class="workflow" aria-label="业务流程">' + items.map(([id, number, title, sub]) =>
+          '<button type="button" class="flow-step" data-action="scroll-to" data-target="stage-' + id + '" data-state="' + steps[id].state + '">' +
+            '<span class="flow-num">' + number + '</span>' +
+            '<span class="flow-body"><span class="flow-title">' + title + '</span><span class="flow-sub" title="' + esc(sub) + '">' + esc(sub) + '</span></span>' +
+          '</button>').join('') + '</nav>';
+      }
+
+      function renderPlanSection() {
+        const si = stepStatus();
+        const disabled = state.commit.phase === 'submitting' ? 'disabled' : '';
+        const planSelect = '<div class="plan-controls">' +
+          '<div class="field grow"><label for="plan-select">选择运输计划（4PL UAT）</label>' +
+            '<select id="plan-select" class="select" data-change="plan" ' + disabled + '>' +
+              (state.plans.length
+                ? state.plans.map((plan) => '<option value="' + esc(plan.id) + '"' + (String(plan.id) === String(state.planId) ? ' selected' : '') + '>' + esc(plan.planNo + ' · ' + (plan.planName || '未命名计划')) + '</option>').join('')
+                : '<option value="">暂无运输计划</option>') +
+            '</select></div>' +
+          '<button type="button" class="btn small" data-action="refresh-related" ' + disabled + '>重新读取关联订舱单</button>' +
+          (state.plansMeta && Number(state.plansMeta.totalPages || 0) > 1 ? '<span class="small muted">本页 ' + esc(state.plans.length) + ' / 共 ' + esc(state.plansMeta.totalElements || '—') + ' 条</span>' : '') +
+        '</div>';
+        let content = '';
+        if (state.plansError) content += note('error', '<strong>运输计划列表读取失败：</strong>' + esc(state.plansError));
+        if (state.planLoading) {
+          content += '<div class="loading"><span class="spinner"></span>正在读取运输计划与同计划订舱单…</div>';
+        } else if (state.planError) {
+          content += note('error', '<strong>运输计划读取失败：</strong>' + esc(state.planError) + ' <button type="button" class="btn small" data-action="reload-plan">重新读取</button>');
+        } else if (!state.plan) {
+          content += '<div class="empty"><strong>还没有可用的运输计划</strong><p>请先在 DSH 的运输计划技能中准备一张 UAT 计划。此页不会创建运输计划。</p></div>';
+        } else {
+          const plan = state.plan;
+          const segments = Array.isArray(plan.segments) ? plan.segments : [];
+          const segment = segments.find((seg) => seg && seg.polCode && seg.podCode) || {};
+          const items = Array.isArray(plan.items) ? plan.items : [];
+          const pol = String(segment.polCode || '').toUpperCase();
+          const pod = String(segment.podCode || '').toUpperCase();
+          const totalQty = items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+          const totalWeight = items.reduce((sum, item) => sum + (Number(item.grossWeight) || 0), 0);
+          const totalVolume = items.reduce((sum, item) => sum + (Number(item.volume) || 0), 0);
+          const names = Array.from(new Set(items.map((item) => item.cargoName).filter(Boolean)));
+          const ref = state.referenceOrder || {};
+          const sameRef = String(ref.portOfLoading || '').toUpperCase() === pol && String(ref.portOfDischarge || '').toUpperCase() === pod;
+          const polName = segment.polName || (sameRef && ref.polName) || '';
+          const podName = segment.podName || (sameRef && ref.podName) || '';
+          const demandNos = Array.from(new Set(items.map((item) => item.sourceDemandNo).filter(Boolean)));
+          content += '<div class="plan-card">' +
+            '<div>' +
+              '<div class="plan-overline">' +
+                badge(plan.status, PLAN_STATUS) +
+                '<span class="context-pill"><b>当前流程基准</b></span>' +
+                '<span class="context-pill">已关联 ' + esc(state.relatedOrders.length) + ' 张同计划订舱单</span>' +
+              '</div>' +
+              '<h3 class="plan-name">' + esc(plan.planName || '未命名运输计划') + '</h3>' +
+              '<div class="plan-id">' + esc(plan.planNo || '') + '</div>' +
+              '<div class="route-large"><strong>' + esc(pol || '—') + '</strong><span class="arrow" aria-hidden="true">→</span><strong>' + esc(pod || '—') + '</strong></div>' +
+              '<p class="route-sub"><span>' + esc(polName || '计划仅提供起运港代码') + ' → ' + esc(podName || '计划仅提供目的港代码') + '</span><span>' + esc(fmtTime(plan.plannedDepartureTime)) + ' 出发</span></p>' +
+              '<div class="tag-row">' +
+                tag('方式', PLAN_MODE[plan.transportModeCode] || plan.transportModeCode || '未提供') +
+                tag('承运模式', PLAN_CARRIER_MODE[plan.carrierMode] || plan.carrierMode || '未提供') +
+                tag('贸易条款', String(plan.incotermCode || '').replace('INT_', '') || '未提供') +
+                tag('服务模式', PLAN_SERVICE_MODE[plan.serviceModeCode] || plan.serviceModeCode || '未提供') +
+                tag('货类', plan.cargoTypeCode || '未提供') +
+              '</div>' +
+            '</div>' +
+            '<dl class="plan-side">' +
+              metaBox('计划离港', fmtTime(plan.plannedDepartureTime)) +
+              metaBox('计划到港', fmtTime(plan.plannedArrivalTime)) +
+              metaBox('货物', esc((names.join(' / ') || '未命名货物')) + '<div class="muted small">' + num(totalQty) + ' 件 · ' + num(totalWeight) + ' KG · ' + num(totalVolume) + ' M³</div>') +
+              metaBox('箱型箱量', esc(containerText(segment.containers || []))) +
+              metaBox('发货方', esc((items[0] && items[0].shipperAddress && items[0].shipperAddress.companyName) || segment.shipperAddress && segment.shipperAddress.companyName || '—')) +
+              metaBox('收货方', esc((items[0] && items[0].consigneeAddress && items[0].consigneeAddress.companyName) || segment.consigneeAddress && segment.consigneeAddress.companyName || '—')) +
+              metaBox('来源需求', '<span class="mono">' + esc(demandNos.join(' / ') || '—') + '</span>') +
+              metaBox('服务商', '<span class="mono">' + esc(segment.lspCode || '—') + '</span>') +
+            '</dl>' +
+          '</div>';
+          content += '<div class="related-row"><span class="related-label">本计划订舱单</span>' +
+            (state.relatedOrders.length
+              ? state.relatedOrders.map((order) => '<button type="button" class="order-chip" data-action="track-order" data-id="' + esc(order.id) + '" title="点击查看该订舱单的追踪">' + esc(order.orderNumber || ('ID ' + order.id)) + ' ' + badge(order.status, BOOKING_STATUS) + '</button>').join('')
+              : '<span class="small muted">未找到同一需求单号下的订舱单。订舱预览将需要手动选择订舱货代等操作字段。</span>') +
+            '</div>';
+          if (state.relatedOrderErrors && state.relatedOrderErrors.length) {
+            content += note('warn', '部分同计划订舱单查询失败：' + state.relatedOrderErrors.map((item) => esc(item.message || item.code)).join('；'));
+          }
+        }
+        return '<section class="stage" id="stage-plan" data-stage="plan" aria-labelledby="plan-title">' +
+          '<header class="stage-head"><div class="stage-index">01</div><div class="stage-head-main"><div class="stage-kicker">Plan baseline</div><h2 id="plan-title">选择并确认运输计划</h2><p>这一步只读 4PL UAT。计划字段是后续船期查询和订舱单的主基准；同计划历史订舱单只用于延续操作字段和追踪入口。</p></div><div class="stage-head-side">' + statusPill(si.plan.state === 'done' ? '计划已载入' : si.plan.state === 'active' ? '正在读取' : '等待计划', inferToneFromStep(si.plan.state)) + '</div></header>' +
+          planSelect + content +
+        '</section>';
+      }
+
+      function scheduleVessel(row) {
+        const directVessel = row.vessel ? (row.vessel + (row.voyage ? ' / ' + row.voyage : '')) : '';
+        if (directVessel) return directVessel;
+        const legs = Array.isArray(row.transits) ? row.transits.filter((leg) => leg && leg.vessel) : [];
+        if (legs.length) return legs.map((leg) => leg.vessel + (leg.voyage ? ' / ' + leg.voyage : '')).join(' → ');
+        return '船名/航次未提供';
+      }
+
+      function scheduleCutoffsHtml(row) {
+        const pairs = [['CY', row.cyCutoff], ['SI', row.siCutoff], ['VGM', row.vgmCutoff]];
+        const parts = pairs.filter(([, value]) => value).map(([label, value]) => '<span>' + label + ' ' + esc(fmtSchedTime(value, row.polTimeZone || row.podTimeZone)) + '</span>');
+        return parts.length ? '<div class="cutoff-list">' + parts.join('') + '</div>' : '<span class="muted small">截点未提供</span>';
+      }
+
+      function renderScheduleDetail(row) {
+        const detail = state.scheduleDetail.data || null;
+        const loading = state.scheduleDetail.loading && String(state.scheduleDetail.code) === String(state.selectedSolution);
+        let inner = '<div class="selected-sailing-head"><div><h3>已选船期</h3><div class="small muted mono">' + esc(state.selectedSolution) + '</div></div><div class="actions"><button type="button" class="btn small ghost" data-action="clear-schedule"' + (state.commit.phase === 'submitting' ? ' disabled' : '') + '>清除已选</button></div></div>';
+        if (loading) {
+          inner += '<div class="loading"><span class="spinner"></span>正在读取船期详情…</div>';
+        } else if (state.scheduleDetail.error) {
+          inner += note('warn', '船期详情读取失败：' + esc(state.scheduleDetail.error) + '。仍可按当前选择生成订舱预览，字段以 UAT 预填接口为准。');
+        }
+        const record = detail || row || {};
+        const isTransit = detail ? Number(detail.transit) === 1 : Number(record.isTransit) === 1;
+        inner += '<div class="tag-row"><span class="badge ' + (isTransit ? 'amber' : 'green') + '">' + (isTransit ? '中转' : '直达') + '</span><span class="badge teal">' + esc(String((detail && (detail.carrierCode || detail.scac)) || record.scac || record.carriercd || '船司未提供')) + '</span>' + (state.scheduleDetail.error ? '' : '') + '</div>';
+        inner += '<dl class="sailing-grid">' +
+          metaBox('预计离港 ETD', esc(fmtSchedTime((detail && (detail.etd || detail.staticEtd)) || record.etd || record.staticEtd, (detail && detail.polTimeZone) || record.polTimeZone))) +
+          metaBox('预计到港 ETA', esc(fmtSchedTime((detail && (detail.eta || detail.staticEta)) || record.eta || record.staticEta, (detail && detail.podTimeZone) || record.podTimeZone))) +
+          metaBox('航程 / 总时长', esc(num(detail && (detail.transitTime || detail.totalDuration) || record.transitTime || record.totalDuration)) + ' 天') +
+          metaBox('船名 / 航次', esc(scheduleVessel(detail || row || {}))) +
+          metaBox('船期状态', esc((detail && detail.status) || record.status || '—')) +
+          metaBox('方案编码', '<span class="mono">' + esc(state.selectedSolution) + '</span>') +
+        '</dl>';
+        const legs = Array.isArray((detail && detail.transits) || record.transits) ? ((detail && detail.transits) || record.transits) : [];
+        if (legs.length) {
+          inner += '<div class="legs">' + legs.map((leg, index) =>
+            '<div class="leg"><span class="leg-no">' + String(index + 1).padStart(2, '0') + '</span><span>' + esc(leg.portName || leg.portEn || leg.portCode || '中转港') + '</span><span class="leg-meta">' + esc(leg.vessel || '船名未提供') + (leg.voyage ? ' / ' + esc(leg.voyage) : '') + '</span>' +
+            '<span class="leg-meta">ETD ' + esc(fmtTime(leg.etd)) + ' · ETA ' + esc(fmtTime(leg.eta)) + '</span></div>').join('') + '</div>';
+        }
+        if (!detail && !loading) {
+          inner += '<div class="small muted" style="margin-top:8px">尚未加载方案详情；若选择航线与计划一致，可直接生成订舱预览。</div>';
+        }
+        inner += '<div class="actions" style="margin-top:11px"><button type="button" class="btn primary" data-action="make-preview"' + (state.previewLoading || state.commit.phase === 'submitting' ? ' disabled' : '') + '>' + (state.previewLoading ? '生成订舱预览中…' : '用此船期生成订舱预览 →') + '</button><button type="button" class="btn small" data-action="scroll-to" data-target="stage-booking">查看订舱区</button></div>';
+        return '<div class="selected-sailing">' + inner + '</div>';
+      }
+
+      function renderScheduleSection() {
+        const si = stepStatus();
+        const mode = state.schedules.mode || state.scheduleFilters.mode || 'plan';
+        const controlsDisabled = !state.plan || state.planLoading || state.schedules.loading;
+        const disabledAttr = controlsDisabled ? ' disabled' : '';
+        const planPast = Boolean(state.planEtdDate && state.boot && state.planEtdDate < state.boot.today);
+        const total = state.schedules.data ? Number(state.schedules.data.totalElements || 0) : null;
+        let label = !state.plan ? '等待计划' : state.schedules.loading ? '查询中' : state.schedules.error ? '查询失败' : state.selectedSolution ? '已选船期' : state.schedules.data ? (total > 0 ? total + ' 条候选' : '0 条候选') : '待查询';
+        let tone = state.plan ? (state.schedules.error ? 'warn' : state.selectedSolution ? 'ok' : state.schedules.data && total === 0 ? 'warn' : state.schedules.data ? 'ok' : 'info') : '';
+        let body = '';
+        if (!state.plan) {
+          body += '<div class="empty"><strong>先选定运输计划</strong><p>船期查询会使用计划中的起运港、目的港和计划 ETD 作为基线。计划还没有载入时，这里不会发起查询。</p></div>';
+        } else {
+          if (planPast) {
+            const days = Math.round((Date.parse(state.boot.today) - Date.parse(state.planEtdDate)) / 86400000);
+            body += note('warn', '<strong>计划 ETD 已早于今天 ' + esc(days) + ' 天。</strong>按计划日期查询可能没有候选；可切换到“按今天起 8 周”或“不限日期”继续看真实的 UAT 返回。空结果不会被当作“现实中没有船”。');
+          }
+          body += '<form class="query-bar" data-form="schedules" aria-label="船期查询条件">' +
+            '<div class="field"><span class="label">时间口径</span><div class="seg" role="group" aria-label="时间口径">' +
+              '<button type="button" class="seg-btn ' + (mode === 'plan' ? 'active' : '') + '" data-action="query-scope" data-mode="plan"' + disabledAttr + '>按计划 ETD</button>' +
+              '<button type="button" class="seg-btn ' + (mode === 'today' ? 'active' : '') + '" data-action="query-scope" data-mode="today"' + disabledAttr + '>按今天起 8 周</button>' +
+              '<button type="button" class="seg-btn ' + (mode === 'route' ? 'active' : '') + '" data-action="query-scope" data-mode="route"' + disabledAttr + '>不限日期</button>' +
+            '</div></div>' +
+            '<div class="field"><label for="weeks-select">查询周数</label><select id="weeks-select" name="weeks" class="select" style="width:92px"' + disabledAttr + '>' +
+              [2, 4, 6, 8].map((week) => '<option value="' + week + '"' + (Number(state.scheduleFilters.weeks || 8) === week ? ' selected' : '') + '>' + week + ' 周</option>').join('') +
+            '</select></div>' +
+            '<div class="field"><label for="transit-select">直达 / 中转</label><select id="transit-select" name="transit" class="select" style="width:112px"' + disabledAttr + '>' +
+              '<option value=""' + (!state.scheduleFilters.transit ? ' selected' : '') + '>全部</option>' +
+              '<option value="direct"' + (state.scheduleFilters.transit === 'direct' ? ' selected' : '') + '>直达</option>' +
+              '<option value="transit"' + (state.scheduleFilters.transit === 'transit' ? ' selected' : '') + '>中转</option>' +
+            '</select></div>' +
+            '<div class="field"><label for="carrier-input">船公司代码（可选）</label><input id="carrier-input" name="carrier" class="input slim" data-input="schedule-carrier" value="' + esc(state.scheduleFilters.carrier || '') + '" placeholder="例：SITC"' + disabledAttr + ' maxlength="10"></div>' +
+            '<div class="submit-wrap"><button type="submit" class="btn primary"' + disabledAttr + '>' + (state.schedules.loading ? '查询中…' : '查询船期') + '</button></div>' +
+          '</form>';
+          if (state.schedules.loading) {
+            body += '<div class="loading"><span class="spinner"></span>正在读取 JusGo 船期 UAT…</div>';
+          } else if (state.schedules.error) {
+            body += note('error', '<strong>船期查询失败：</strong>' + esc(state.schedules.error) + '<div class="actions" style="margin-top:9px"><button type="button" class="btn small" data-action="retry-schedule">重试当前查询</button></div>');
+          } else if (!state.schedules.data) {
+            body += note('info', '选择时间口径后查询。当前页面不会预取不在你操作范围内的船期。');
+          } else {
+            const query = state.schedules.query || {};
+            const qParts = ['<span class="mono">' + esc(query.pol || '') + ' → ' + esc(query.pod || '') + '</span>'];
+            if (query.etd) qParts.push((query.mode === 'today' || (!query.mode && state.schedules.mode === 'today') ? '今天 ' : '计划 ETD ') + esc(query.etd) + ' 起 ' + esc(query.weeks) + ' 周');
+            else qParts.push('不限日期');
+            if (query.transit) qParts.push(query.transit === 'direct' ? '仅直达' : '仅中转');
+            if (query.carrier) qParts.push('船司 ' + esc(query.carrier));
+            body += '<div class="recommend-line"><span>查询条件：' + qParts.join(' · ') + '</span><span>返回 ' + esc(num(total)) + ' 条 · 本页 ' + esc(state.schedules.rows.length) + ' 条' + (state.schedules.data.totalPages > 1 ? ' · 第 ' + esc(Number(state.schedules.page || 0) + 1) + '/' + esc(state.schedules.data.totalPages) + ' 页' : '') + '</span></div>';
+            if (total === 0) {
+              const alternatives = [];
+              if (mode !== 'today') alternatives.push('<button type="button" class="btn small primary" data-action="query-scope" data-mode="today">按今天起 8 周重查</button>');
+              if (mode !== 'route') alternatives.push('<button type="button" class="btn small" data-action="query-scope" data-mode="route">不限日期重查</button>');
+              alternatives.push('<button type="button" class="btn small soft" data-action="skip-schedule">跳过船期，直接按计划订舱 →</button>');
+              body += '<div class="empty"><strong>当前查询返回 0 条船期</strong><p>空结果只表示 JusGo 船期 UAT 在这次查询条件下没有返回记录，不等于现实中没有船或没有舱位。可以换一个真实查询口径，或者直接按运输计划进入订舱预览。</p><div class="actions">' + alternatives.join('') + '</div></div>';
+            } else {
+              const preferDirect = Boolean(state.referenceOrder && state.referenceOrder.isDirect);
+              const rule = (preferDirect ? '参考订舱单标记直达，因此直达候选优先；' : '') + '同组内按 ETA 最早、ETD 最早排序。仅对本次返回候选排序，不代表舱位承诺。';
+              body += '<div class="recommend-line"><span><strong>推荐顺序</strong> · ' + esc(rule) + '</span><span>单页最多显示 20 条</span></div>';
+              body += '<div class="schedule-table-wrap"><table class="schedule-table"><thead><tr><th>顺序</th><th>船名 / 航次</th><th>航线 / 类型</th><th>ETD</th><th>ETA</th><th>航程</th><th>关键截点</th><th>操作</th></tr></thead><tbody>';
+              body += state.schedules.rows.map((row, index) => {
+                const selected = String(state.selectedSolution) === String(row.solutionCode);
+                const transit = Number(row.isTransit) === 1;
+                return '<tr class="' + (selected ? 'is-selected' : '') + '"><td><span class="rank-badge ' + (index === 0 ? 'first' : '') + '">' + (index === 0 ? '荐' : String(index + 1).padStart(2, '0')) + '</span></td>' +
+                  '<td><span class="vessel-name">' + esc(scheduleVessel(row)) + '</span><span class="cell-sub">' + esc(row.scac || row.carriercd || '船司未提供') + ' · 方案 ' + esc(String(row.solutionCode || '').slice(0, 14)) + (String(row.solutionCode || '').length > 14 ? '…' : '') + '</span></td>' +
+                  '<td><span class="badge ' + (transit ? 'amber' : 'green') + '">' + (transit ? '中转' : '直达') + '</span><span class="cell-sub">' + esc(row.polName || row.polCode || '') + ' → ' + esc(row.podName || row.podCode || '') + '</span></td>' +
+                  '<td><span class="nowrap">' + esc(fmtSchedTime(row.etd || row.staticEtd, row.polTimeZone)) + '</span></td>' +
+                  '<td><span class="nowrap">' + esc(fmtSchedTime(row.eta || row.staticEta, row.podTimeZone)) + '</span></td>' +
+                  '<td class="nowrap">' + esc(num(row.totalDuration || row.transitTime)) + ' 天</td>' +
+                  '<td>' + scheduleCutoffsHtml(row) + '</td>' +
+                  '<td><button type="button" class="btn small ' + (selected ? 'primary' : '') + '" data-action="select-schedule" data-code="' + esc(row.solutionCode) + '"' + (state.commit.phase === 'submitting' ? ' disabled' : '') + '>' + (selected ? '已选择' : '选择') + '</button></td></tr>';
+              }).join('');
+              body += '</tbody></table></div>';
+              if (state.schedules.data.totalPages > 1) {
+                const page = Number(state.schedules.page || 0);
+                body += '<div class="actions" style="margin-top:10px;justify-content:flex-end"><button type="button" class="btn small" data-action="sched-page" data-page="' + (page - 1) + '"' + (page <= 0 ? ' disabled' : '') + '>上一页</button><span class="small muted">第 ' + (page + 1) + ' / ' + state.schedules.data.totalPages + ' 页</span><button type="button" class="btn small" data-action="sched-page" data-page="' + (page + 1) + '"' + (page + 1 >= state.schedules.data.totalPages ? ' disabled' : '') + '>下一页</button></div>';
+              }
+              body += '<div class="actions" style="margin-top:10px"><button type="button" class="btn small ghost" data-action="skip-schedule">不用船期，直接按计划订舱 →</button></div>';
+            }
+          }
+          if (state.selectedSolution) {
+            const row = state.schedules.rows.find((item) => String(item.solutionCode) === String(state.selectedSolution));
+            body += renderScheduleDetail(row || null);
+          }
+        }
+        return '<section class="stage" id="stage-schedule" data-stage="schedule" aria-labelledby="schedule-title">' +
+          '<header class="stage-head"><div class="stage-index">02</div><div class="stage-head-main"><div class="stage-kicker">Sailing recommendation</div><h2 id="schedule-title">推荐船期</h2><p>以计划的起运港、目的港和日期为基线查询 JusGo 船期 UAT。选择一条真实返回的班次后，它的方案编码、船名航次与 ETD/ETA 会带入订舱预览；没有候选时可以直接按计划继续。</p></div><div class="stage-head-side">' + statusPill(label, tone) + '</div></header>' +
+          body +
+        '</section>';
+      }
+
+      function renderBookingSection() {
+        const si = stepStatus();
+        const submitting = state.commit.phase === 'submitting';
+        let label = state.lastCreated ? ('已创建 ' + (state.lastCreated.orderNumber || state.lastCreated.orderId)) : state.preview ? (state.preview.ready ? '预览待确认' : '预览缺少字段') : state.previewLoading ? '生成预览中' : '尚未生成预览';
+        let tone = state.lastCreated ? 'ok' : state.preview ? (state.preview.ready ? 'info' : 'warn') : state.previewLoading ? 'info' : '';
+        let body = '';
+        if (!state.plan) {
+          body += '<div class="empty"><strong>先选定运输计划</strong><p>订舱预览必须由服务端根据计划的航线、货物、收发方和当前选择的船期生成。</p></div>';
+        } else {
+          const preview = state.preview;
+          const currentTemplate = state.relatedOrders.find((order) => String(order.id) === String(state.templateOrderId));
+          body += '<div class="context-strip">' +
+            '<span class="context-pill">来源计划 <b>' + esc(state.plan.planNo || '—') + '</b></span>' +
+            '<span class="context-pill">船期 <b>' + (state.selectedSolution ? esc(state.selectedSolution) : '未选用（直接按计划）') + '</b></span>' +
+            '<span class="context-pill">参考订舱单 <b>' + (currentTemplate ? esc(currentTemplate.orderNumber || ('ID ' + currentTemplate.id)) : '未使用') + '</b></span>' +
+            '<span class="context-pill">写入状态 <b>' + (state.lastCreated ? 'UAT 草稿' : '尚未写入') + '</b></span>' +
+          '</div>';
+          body += '<div class="booking-context">' +
+            '<div class="field"><label for="template-select">参考订舱单（仅补足计划不含的订舱操作字段）</label><select id="template-select" class="select" data-change="template"' + (submitting ? ' disabled' : '') + '>' +
+              '<option value=""' + (!state.templateOrderId ? ' selected' : '') + '>不使用参考订舱单（手选货代）</option>' +
+              state.relatedOrders.map((order) => '<option value="' + esc(order.id) + '"' + (String(order.id) === String(state.templateOrderId) ? ' selected' : '') + '>' + esc((order.orderNumber || ('ID ' + order.id)) + ' · ' + (BOOKING_STATUS[order.status] || order.status || '状态未知')) + '</option>').join('') +
+            '</select><span class="small muted">默认使用最新同计划订舱单；只补足订舱货代、服务类型、通知人、保舱/直达等操作字段，不覆盖计划的航线、货物和收发方，也不覆盖所选船期。</span></div>' +
+            (state.templateOrderId
+              ? '<div class="field"><span class="label">补充字段来源</span><div class="context-pill" style="min-height:36px">' + (currentTemplate ? '参考订舱单 <b>' + esc(currentTemplate.orderNumber) + '</b> · ' + badge(currentTemplate.status, BOOKING_STATUS) : '参考订舱单 ID ' + esc(state.templateOrderId)) + '</div></div>'
+              : '<div class="field"><label for="forwarder-select">订舱货代（手动）</label>' +
+                  (state.forwardersLoading ? '<div class="loading" style="padding:8px 2px"><span class="spinner"></span>读取订舱货代…</div>'
+                    : state.forwardersError ? '<div class="note error">' + esc(state.forwardersError) + '</div>'
+                      : '<select id="forwarder-select" class="select" data-change="forwarder"' + (submitting ? ' disabled' : '') + '><option value="">请选择订舱货代</option>' + (state.forwarders || []).map((f) => '<option value="' + esc(f.id) + '"' + (String(f.id) === String(state.forwarderId) ? ' selected' : '') + '>' + esc(f.companyName + ' · ' + f.email) + '</option>').join('') + '</select>') +
+                '</div>') +
+          '</div>' +
+          '<div class="actions"><button type="button" class="btn ' + (preview || state.lastCreated ? '' : 'primary') + '" data-action="make-preview"' + (state.previewLoading || submitting || (!state.templateOrderId && !state.forwarderId) ? ' disabled' : '') + '>' + (state.previewLoading ? '正在生成订舱预览…' : (preview || state.lastCreated ? '重新生成订舱预览' : '生成订舱预览')) + '</button>' +
+            (state.templateOrderId ? '' : '<span class="small muted">未选择参考单时，先手动选择货代；通知人、保舱/直达等字段可能缺失并会由校验提示。</span>') +
+          '</div>' +
+          note('info', '生成预览只调用只读查询与本地组装，<strong>不会写入 UAT</strong>。真正的建单必须在预览完成、字段核对通过并再次明确确认后，才由本地桥接服务执行一次。');
+          if (state.previewError) body += note('error', '<strong>订舱预览生成失败：</strong>' + esc(state.previewError));
+          if (state.lastCreated) {
+            const created = state.lastCreated;
+            body += '<div class="success-box"><h3>订舱单草稿已创建，尚未提交订舱</h3><div class="success-number">' + esc(created.orderNumber || ('ID ' + created.orderId)) + '</div>' +
+              '<p>订舱单 ID <span class="mono">' + esc(created.orderId) + '</span> · 状态 DRAFT。计划 <span class="mono">' + esc(created.planNo || state.plan.planNo || '—') + '</span>' + (created.solutionCode ? ' · 船期 <span class="mono">' + esc(created.solutionCode) + '</span>' : ' · 未使用船期') + '。追踪请求已同步到下方。</p>' +
+              '<div class="actions" style="margin-top:9px"><button type="button" class="btn small primary" data-action="track-order" data-id="' + esc(created.orderId) + '">查看这张订舱单的追踪 →</button><button type="button" class="btn small" data-action="refresh-related">重新读取本计划关联订舱单</button></div></div>';
+          }
+          if (preview) body += renderPreview();
+        }
+        return '<section class="stage" id="stage-booking" data-stage="booking" aria-labelledby="booking-title">' +
+          '<header class="stage-head"><div class="stage-index">03</div><div class="stage-head-main"><div class="stage-kicker">Booking preview &amp; controlled write</div><h2 id="booking-title">订舱预览与确认</h2><p>服务端根据当前计划和已选船期生成 BookingOrderDTO，并引用同一计划的历史订舱单补足操作字段。只有您核对并通过双重确认后，才会调用一次订舱协同 `order-create`，且只创建 DRAFT 草稿。</p></div><div class="stage-head-side">' + statusPill(label, tone) + '</div></header>' +
+          body +
+        '</section>';
+      }
+
+      function previewValue(value, fallback) {
+        if (value === null || value === undefined || value === '') return fallback || '—';
+        return esc(String(value));
+      }
+
+      function renderPreview() {
+        const preview = state.preview;
+        const payload = preview.payload || {};
+        const sameAttempt = state.commit && state.commit.proposalId === preview.proposalId ? state.commit.phase : 'idle';
+        const commitData = state.commit && state.commit.proposalId === preview.proposalId ? state.commit.data : null;
+        const submitting = sameAttempt === 'submitting';
+        const checks = Array.isArray(preview.checks) ? preview.checks : [];
+        const warnings = Array.isArray(preview.warnings) ? preview.warnings : [];
+        const marks = { ok: '✓', missing: '!', skipped: '–', 'optional-missing': '–' };
+        let html = '<div class="preview-card">' +
+          '<div class="preview-head"><div><h3>订舱单草稿预览</h3><div class="small muted mono">' + esc(preview.proposalId) + ' · 有效期至 ' + esc(fmtTime(Date.parse(preview.expiresAt))) + '</div></div><span class="preview-stamp">仅预览 · 尚未写入</span></div>';
+        html += '<div class="check-grid">' + checks.map((check) =>
+          '<div class="check-item" data-status="' + esc(check.status) + '"><div class="check-title"><span class="check-mark">' + (marks[check.status] || '·') + '</span><span>' + esc(check.label) + '</span></div><div class="check-detail">' + esc(check.detail) + '</div><div class="check-source">来源：' + esc(check.source || '—') + '</div></div>').join('') + '</div>';
+        if (warnings.length) {
+          html += '<div class="note warn"><strong>提交前需要知道</strong><ul class="warn-list">' + warnings.map((warning) => '<li>' + esc(warning) + '</li>').join('') + '</ul></div>';
+        }
+        const containers = Array.isArray(payload.containers) ? payload.containers : [];
+        const cargoItems = Array.isArray(payload.cargoItems) ? payload.cargoItems : [];
+        const flagText = '保舱 ' + (payload.isGuaranteed ? '是' : '否') + ' · 直达 ' + (payload.isDirect ? '是' : '否');
+        html += '<dl class="payload-grid">' +
+          metaBox('来源计划', esc(preview.planNo || '—')) +
+          metaBox('使用船期', payload.scheduleCode ? '<span class="mono">' + esc(payload.scheduleCode) + '</span>' : '未选用（直接按计划）') +
+          metaBox('参考订舱单', esc(preview.templateOrderNumber || '未使用')) +
+          metaBox('订舱货代', esc(payload.forwarderName || '缺失') + (payload.emailToForwarder ? '<div class="small muted">' + esc(payload.emailToForwarder) + '</div>' : '')) +
+          metaBox('起运港 → 目的港', '<span class="mono">' + esc((payload.portOfLoading || '—') + ' → ' + (payload.portOfDischarge || '—')) + '</span><div class="small muted">' + esc((payload.polName || '—') + ' → ' + (payload.podName || '—')) + '</div>') +
+          metaBox('ETD / ETA', esc(fmtTime(payload.etd)) + '<div class="small muted">→ ' + esc(fmtTime(payload.eta)) + '</div>') +
+          metaBox('货物', esc((payload.cargoDescription || '—') + ' · ' + num(payload.totalPackages) + ' 件')) + 
+          metaBox('毛重 / 体积', esc(num(payload.totalGrossWeight) + ' KG / ' + num(payload.totalVolume) + ' M³')) +
+          metaBox('箱型箱量', esc(containerText(containers)) + '<div class="small muted">' + esc(flagText) + '</div>') +
+          metaBox('运输条款', esc([payload.serviceMode, payload.tradeTerms, payload.loadingType].filter(Boolean).join(' · ') || '—')) +
+          metaBox('发货方', esc(payload.shipperName || '—')) +
+          metaBox('收货方', esc(payload.consigneeName || '—')) +
+          metaBox('通知人', esc(payload.notifyPartyName || '未提供')) +
+          metaBox('备注', esc(payload.remarks || '—'), 'wide') +
+        '</dl>';
+        html += '<details class="raw"><summary>查看完整请求体（核对用）</summary><pre class="json-box">' + esc(JSON.stringify(payload, null, 2)) + '</pre></details>';
+        html += '<div class="small muted" style="margin-top:6px">为避免浏览器丢失精度，超过 2^53 的 ID 在页面中显示为字符串；实际提交由本地桥接服务按原始整数序列化到临时请求体。</div>';
+        if (sameAttempt === 'created') {
+          html += '<div class="success-box"><h3>这张预览已用于创建订舱单</h3><p>' + esc(commitData && (commitData.orderNumber || commitData.orderId) || '') + '。同一条预览不会再次提交。</p></div>';
+        } else if (submitting) {
+          html += '<div class="loading"><span class="spinner"></span>正在向 UAT 提交订舱单草稿，只提交一次，请稍候…</div>';
+        } else if (sameAttempt === 'failed' || sameAttempt === 'unknown') {
+          const uncertain = sameAttempt === 'unknown' || (commitData && commitData.uncertain);
+          const message = commitData && commitData.message ? commitData.message : '提交没有确认结果。';
+          html += '<div class="note error" role="alert"><strong>' + (uncertain ? '订舱结果未确认' : '订舱创建未成功') + '：</strong>' + esc(message) +
+            '<div style="margin-top:6px">' + (uncertain ? '请先重新读取本计划关联订舱单，确认 UAT 是否已经生成；不要直接重复提交。' : '请核对 UAT 后再决定是否重新生成预览；同一条预览不会再次执行。') + '</div>' +
+            '<div class="actions" style="margin-top:9px"><button type="button" class="btn small" data-action="refresh-related">重新读取关联订舱单</button><button type="button" class="btn small" data-action="make-preview">重新生成预览</button></div></div>';
+        } else if (!preview.ready) {
+          html += '<div class="note error"><strong>预览还未就绪。</strong>请先补齐缺失字段；例如选择一张同计划参考订舱单，或手选订舱货代后重新生成预览。此状态不会写入 UAT。</div>';
+        } else {
+          html += '<div class="ack-area"><label class="ack-label"><input type="checkbox" data-change="ack"' + (state.ack ? ' checked' : '') + '><span>我已核对以上字段，确认仅在 <strong>UAT 创建一张订舱单草稿（DRAFT）</strong>；不会提交订舱，也不会自动重试。</span></label>' +
+            '<div class="confirm-row"><span class="confirm-hint">点击后会再次弹出确认窗口；一条预览只执行一次。</span><button type="button" class="btn primary" data-action="open-confirm"' + (state.ack ? '' : ' disabled') + '>确认创建订舱单草稿</button></div></div>';
+        }
+        html += '</div>';
+        return html;
+      }
+
+      function renderTrackingSection() {
+        const si = stepStatus();
+        const order = state.tracking && state.tracking.order ? state.tracking.order : null;
+        const progress = state.tracking && state.tracking.progress ? state.tracking.progress : null;
+        const statusLabel = state.trackingLoading ? '读取追踪中' : state.trackingError ? '追踪读取失败' : order ? ((BOOKING_STATUS[order.status] || order.status || '已载入')) : '待选择订舱单';
+        const statusTone = state.trackingError ? 'warn' : order ? 'ok' : '';
+        let rowsHtml = '';
+        const listRows = state.relatedOrders.map((row) => '<button type="button" class="order-row' + (String(row.id) === String(state.trackingId) ? ' is-selected' : '') + '" data-action="track-order" data-id="' + esc(row.id) + '"><span><span class="order-no">' + esc(row.orderNumber || ('ID ' + row.id)) + '</span><span class="order-sub">' + esc((row.portOfLoading || '—') + ' → ' + (row.portOfDischarge || '—') + (row.etd ? ' · ' + fmtTime(row.etd) : '')) + '</span></span>' + badge(row.status, BOOKING_STATUS) + '</button>').join('');
+        if (state.orderSearch.searched && !state.orderSearch.loading && !state.orderSearch.error && !state.orderSearch.rows.length) {
+          rowsHtml += note('warn', '没有找到订舱单号包含 “' + esc(state.orderSearch.input) + '” 的记录。请检查单号，或从本计划关联订舱单中选择。');
+        }
+        if (state.orderSearch.rows.length) {
+          rowsHtml += '<div class="subtle-title" style="margin-top:11px">搜索结果</div><div class="order-list">' + state.orderSearch.rows.map((row) => '<button type="button" class="order-row' + (String(row.id) === String(state.trackingId) ? ' is-selected' : '') + '" data-action="track-order" data-id="' + esc(row.id) + '"><span><span class="order-no">' + esc(row.orderNumber || ('ID ' + row.id)) + '</span><span class="order-sub">' + esc((row.portOfLoading || '—') + ' → ' + (row.portOfDischarge || '—')) + '</span></span>' + badge(row.status, BOOKING_STATUS) + '</button>').join('') + '</div>';
+        }
+        if (state.orderSearch.loading) rowsHtml += '<div class="loading" style="padding:10px 2px"><span class="spinner"></span>正在查找订舱单…</div>';
+        if (state.orderSearch.error) rowsHtml += note('error', esc(state.orderSearch.error));
+        const side = '<div class="tracking-side">' +
+          '<div class="tracking-box"><h3>查找订舱单</h3><form data-form="order-search"><input name="q" class="input" data-input="order-q" value="' + esc(state.orderSearch.input) + '" placeholder="输入订舱单号，例如 BK2026…" aria-label="订舱单号"><button type="submit" class="btn small" style="flex:none">查找</button></form><div class="small muted" style="margin-top:6px">支持完整或部分订舱单号。新建草稿后会自动载入追踪。</div></div>' +
+          '<div class="tracking-box"><h3>本计划相关订舱单</h3>' + (listRows || '<div class="small muted">这张计划暂未找到历史订舱单。</div>') + (state.orderSearch.rows.length ? rowsHtml : '') + '</div>' +
+        '</div>';
+        let detail = '';
+        if (state.trackingLoading) {
+          detail = '<div class="empty tracking-empty"><div class="loading" style="justify-content:center"><span class="spinner"></span>正在读取订舱单详情与运输进度…</div></div>';
+        } else if (state.trackingError) {
+          detail = '<div class="empty tracking-empty"><strong>追踪数据读取失败</strong><p>' + esc(state.trackingError) + '</p><div class="actions"><button type="button" class="btn small" data-action="refresh-tracking">重新读取追踪</button></div></div>';
+        } else if (!order) {
+          detail = '<div class="empty tracking-empty"><strong>选择一个订舱单开始追踪</strong><p>可以直接点击本计划关联订舱单，或按订舱单号查找。建单成功后会自动跳到这一阶段并载入状态时间线、关联运单、节点进度与预警状态。</p></div>';
+        } else {
+          const timeline = Array.isArray(order.statusTimeline) ? order.statusTimeline.slice() : [];
+          timeline.sort((a, b) => Number(a.occurredTime || 0) - Number(b.occurredTime || 0));
+          detail += '<div class="tracking-head"><div><h3>' + esc(order.orderNumber || ('ID ' + order.id)) + '</h3><p>订舱单 ID <span class="mono">' + esc(order.id) + '</span> · 最近更新 ' + esc(fmtTime(order.lastUpdateTime)) + '</p></div><div class="actions">' + badge(order.status, BOOKING_STATUS) + '<button type="button" class="btn small soft" data-action="refresh-tracking">刷新追踪</button></div></div>';
+          detail += '<dl class="tracking-grid">' +
+            metaBox('航线', esc((order.portOfLoading || '—') + ' → ' + (order.portOfDischarge || '—')) + '<div class="small muted">' + esc((order.polName || '') + (order.polName && order.podName ? ' → ' : '') + (order.podName || '')) + '</div>') +
+            metaBox('ETD / ETA', esc(fmtTime(order.etd)) + ' / ' + esc(fmtTime(order.eta))) +
+            metaBox('船名 / 航次', esc([order.vesselName, order.voyageNumber].filter(Boolean).join(' / ') || '—')) +
+            metaBox('订舱货代', esc(order.forwarderName || (Array.isArray(order.forwarders) && order.forwarders[0] && order.forwarders[0].forwarderName) || '—')) +
+            metaBox('发货方', esc(order.shipperName || '—')) +
+            metaBox('收货方', esc(order.consigneeName || '—')) +
+            metaBox('箱型箱量', esc(containerText(order.containers || []))) +
+            metaBox('件数 / 毛重 / 体积', esc(num(order.totalPackages) + ' / ' + num(order.totalGrossWeight) + ' KG / ' + num(order.totalVolume) + ' M³')) +
+            metaBox('备注', esc(order.remarks || '—'), 'wide') +
+          '</dl>';
+          if (timeline.length) {
+            detail += '<div class="subtle-title">订舱状态时间线</div><div class="timeline">' + timeline.map((item) => '<div class="timeline-item"><span class="timeline-dot"></span><div><div class="timeline-title">' + badge(item.status, TIMELINE_STATUS) + '<span class="timeline-time">' + esc(fmtTime(item.occurredTime)) + '</span></div></div></div>').join('') + '</div>';
+          }
+          if (state.tracking.progressError) {
+            detail += note('warn', '订舱状态已读取，但运输进度读取失败：' + esc(state.tracking.progressError.message || state.tracking.progressError.code || '未知错误'));
+          } else if (!progress) {
+            detail += note('warn', '订舱单已读取，但本次没有返回运输进度数据。');
+          } else {
+            const progStatus = progress.status || '';
+            const shipments = Array.isArray(progress.shipmentOverviews) ? progress.shipmentOverviews : [];
+            const overall = Math.max(0, Math.min(100, Number(progress.overallProgress) || 0));
+            detail += '<div class="subtle-title">运输追踪 <span class="small muted">JusGo UAT · 订舱进度</span></div>';
+            detail += '<div class="shipment-card"><div class="shipment-head"><div><h4>订舱单整体进度</h4><p>' + esc(progStatus ? (PROGRESS_STATUS[progStatus] || progStatus) : '进度状态未提供') + ' · 进度 ' + esc(num(progress.overallProgress)) + '%</p></div>' + badge(progStatus, PROGRESS_STATUS) + '</div>' +
+              '<div class="progressbar"><span style="width:' + overall + '%"></span></div>' +
+              '<div class="shipment-meta"><span>关联运单 ' + esc(num(progress.totalShipments)) + '</span><span>完成节点 ' + esc(num(progress.totalCompletedNodes)) + '</span><span>活跃节点 ' + esc(num(progress.totalActiveNodes)) + '</span><span>风险 ' + esc(num(progress.totalAtRiskNodes)) + '</span><span>延误 ' + esc(num(progress.totalDelayedNodes)) + '</span><span>异常 ' + esc(num(progress.totalExceptionNodes)) + '</span></div></div>';
+            if (!shipments.length) {
+              detail += note('warn', '<strong>尚未关联运单（' + esc(PROGRESS_STATUS[progStatus] || progStatus || 'NO_SHIPMENTS') + '）。</strong>订舱单已进入流程，但还没有可用于追踪的运单和节点。<div style="margin-top:4px">' + esc(completedMessage(order, state.lastCreated)) + '</div>');
+            }
+            detail += shipments.map((shipment) => {
+              const nodes = Array.isArray(shipment.nodeSummaries) ? shipment.nodeSummaries : [];
+              const percent = Math.max(0, Math.min(100, Number(shipment.progress) || 0));
+              return '<div class="shipment-card"><div class="shipment-head"><div><h4>' + esc(shipment.shipmentNumber || shipment.shipmentId || '未命名运单') + '</h4><p>提单 ' + esc(shipment.blNumber || '—') + ' · 船名 ' + esc(shipment.vesselName || '—') + ' · 航次 ' + esc(shipment.voyageNumber || '—') + '</p></div>' + badge(shipment.status, PROGRESS_STATUS) + '</div>' +
+                '<div class="progressbar"><span style="width:' + percent + '%"></span></div>' +
+                '<div class="shipment-meta"><span>进度 ' + esc(num(shipment.progress)) + '%</span><span>节点 ' + esc(num(shipment.completedNodes)) + '/' + esc(num(shipment.totalNodes)) + ' 完成</span><span>风险 ' + esc(num(shipment.atRiskNodes)) + ' · 延误 ' + esc(num(shipment.delayedNodes)) + ' · 异常 ' + esc(num(shipment.exceptionNodes)) + '</span></div>' +
+                '<div class="shipment-meta"><span>ETD ' + esc(fmtTime(shipment.etd)) + '</span><span>ETA ' + esc(fmtTime(shipment.eta)) + '</span><span>ATD ' + esc(fmtTime(shipment.atd)) + '</span><span>ATA ' + esc(fmtTime(shipment.ata)) + '</span></div>' +
+                (nodes.length ? '<div class="node-wrap"><table class="node-table"><thead><tr><th>节点</th><th>状态</th><th>计划</th><th>实际</th><th>截止</th></tr></thead><tbody>' + nodes.map((node) => '<tr><td><div class="strong">' + esc(node.nodeName || node.nodeCode || '—') + '</div><div class="small muted mono">' + esc(node.nodeCode || '') + '</div></td><td>' + badge(node.nodeStatus, NODE_STATUS) + '</td><td class="nowrap">' + esc(fmtTime(node.plannedTime)) + '</td><td class="nowrap">' + esc(fmtTime(node.actualTime)) + '</td><td class="nowrap">' + esc(fmtTime(node.deadlineTime)) + '</td></tr>').join('') + '</tbody></table></div>' : '<div class="small muted" style="margin-top:8px">该运单未返回节点明细。</div>') +
+              '</div>';
+            }).join('');
+          }
+          detail += note('info', '追踪数据来自 JusGo UAT 订舱单详情与 `progress-order`。更深的天眼海运订阅轨迹仍可在现有 DSH 查询插件的「在途跟踪」中查看。');
+        }
+        return '<section class="stage" id="stage-tracking" data-stage="tracking" aria-labelledby="tracking-title">' +
+          '<header class="stage-head"><div class="stage-index">04</div><div class="stage-head-main"><div class="stage-kicker">Post-booking tracking</div><h2 id="tracking-title">订舱追踪</h2><p>创建草稿后继续留在同一条链路里：查看订舱状态时间线、关联运单、运输节点与风险计数。无需重新在对话里描述单号或找回上下文。</p></div><div class="stage-head-side">' + statusPill(statusLabel, statusTone) + '</div></header>' +
+          '<div class="tracking-layout">' + side + '<div class="tracking-detail">' + detail + '</div></div>' +
+        '</section>';
+      }
+
+      function completedMessage(order, created) {
+        if (created && String(created.orderId) === String(order.id)) return '这张草稿刚刚创建成功；后续订舱确认或运单关联后，点击“刷新追踪”即可看到进度。';
+        if (String(order.status || '').toUpperCase() === 'DRAFT') return '当前订舱单仍为草稿（DRAFT），尚未提交订舱；草稿阶段没有运输节点属于正常现象。';
+        return '当前订舱单已经存在，但尚未关联运单；关联运单后节点会出现在这里。';
+      }
+
+      function renderModal() {
+        if (!state.modalOpen || !state.preview) return '';
+        const preview = state.preview;
+        const payload = preview.payload || {};
+        const submitting = state.commit.phase === 'submitting';
+        const route = (payload.portOfLoading || '—') + ' → ' + (payload.portOfDischarge || '—');
+        return '<div class="modal-backdrop" data-action="modal-backdrop" role="presentation">' +
+          '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title" tabindex="-1">' +
+            '<div class="modal-head"><div><h2 id="confirm-title">确认在 UAT 创建订舱单草稿</h2><p>请最后核对以下内容。这是对订舱协同写入的明确确认。</p></div><button type="button" class="modal-x" data-action="close-modal" aria-label="关闭"' + (submitting ? ' disabled' : '') + '>×</button></div>' +
+            '<div class="modal-body">' +
+              '<dl class="confirm-summary">' +
+                metaBox('来源计划', esc(preview.planNo || '—')) +
+                metaBox('航线', esc(route)) +
+                metaBox('使用船期', payload.scheduleCode ? esc(payload.scheduleCode) : '未选用（直接按计划）') +
+                metaBox('参考订舱单', esc(preview.templateOrderNumber || '未使用')) +
+                metaBox('订舱货代', esc(payload.forwarderName || '—')) +
+                metaBox('货物与箱量', esc(num(payload.totalPackages) + ' 件 · ' + containerText(payload.containers || []))) +
+                metaBox('ETD / ETA', esc(fmtTime(payload.etd)) + ' / ' + esc(fmtTime(payload.eta))) +
+                metaBox('写入后状态', 'DRAFT（草稿）· 不提交订舱') +
+              '</dl>' +
+              '<div class="danger-note"><strong>重要：</strong>确认后，本地桥接服务会通过现有 JusGo UAT Skill CLI 执行 <code>order-create --confirm</code>，把上述内容创建为一张订舱单草稿并写入真实 UAT 测试数据。只提交一次；如果响应不确定或失败，不会自动重试，您必须先在 UAT 核对是否已生成。</div>' +
+            '</div>' +
+            '<div class="modal-foot"><button type="button" class="btn" data-action="close-modal"' + (submitting ? ' disabled' : '') + '>取消</button><button type="button" class="btn danger" data-action="confirm-commit"' + (submitting ? ' disabled' : '') + '>' + (submitting ? '正在提交…' : '确认创建一次') + '</button></div>' +
+          '</div>' +
+        '</div>';
+      }
+
+      function renderBootScreen() {
+        const error = state.bootError;
+        return '<div class="shell">' + renderTopbar() +
+          '<div class="stage" style="margin-top:0">' +
+            '<div class="' + (error ? 'empty' : 'loading') + '" style="' + (error ? '' : 'justify-content:center') + '">' +
+              (error
+                ? '<strong>本地协同台启动失败</strong><p>' + esc(error) + '</p><div class="actions"><button type="button" class="btn primary" data-action="retry-boot">重试连接</button></div>'
+                : '<span class="spinner"></span>正在连接本地桥接服务并读取 4PL UAT…') +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      }
+
+      function render() {
+        const app = document.getElementById('app');
+        if (!app) return;
+        document.body.style.overflow = state.modalOpen ? 'hidden' : '';
+        if (!state.boot || state.bootError) {
+          app.innerHTML = renderBootScreen();
+          document.getElementById('modal-root').innerHTML = '';
+          app.setAttribute('aria-busy', 'false');
+          return;
+        }
+        app.innerHTML = '<div class="shell">' +
+          renderTopbar() +
+          renderHero() +
+          renderWorkflow() +
+          '<main>' +
+            renderPlanSection() +
+            renderScheduleSection() +
+            renderBookingSection() +
+            renderTrackingSection() +
+          '</main>' +
+          '<footer class="footer"><div><strong>JusGo 国际海运 TMS · 本地协同台</strong><br>复用现有 4PL UAT / JusGo 船期 UAT / JusGo 订舱协同 Skill CLI；令牌只由本地桥接服务读取，不进入本页。不替代现有查询插件，只补上连续业务流程。</div><div>仅监听 127.0.0.1 · 仅创建订舱单草稿 · 不自动提交或重试<br>空船期 / 空结果会如实展示，不构造候选。</div></footer>' +
+        '</div>';
+        document.getElementById('modal-root').innerHTML = renderModal();
+        app.setAttribute('aria-busy', state.planLoading || state.schedules.loading || state.previewLoading || state.trackingLoading ? 'true' : 'false');
+        afterRender();
+      }
+
+      let sectionObserver = null;
+
+      function setupSectionObserver() {
+        if (sectionObserver) {
+          sectionObserver.disconnect();
+          sectionObserver = null;
+        }
+        if (typeof IntersectionObserver !== 'function') return;
+        const sections = Array.from(document.querySelectorAll('.stage[data-stage]'));
+        if (!sections.length) return;
+        const buttons = Array.from(document.querySelectorAll('.flow-step'));
+        const activate = (stage) => {
+          buttons.forEach((button) => button.classList.toggle('is-current', button.getAttribute('data-target') === 'stage-' + stage));
+        };
+        sectionObserver = new IntersectionObserver((entries) => {
+          const visible = entries.filter((entry) => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+          if (visible.length) activate(visible[0].target.getAttribute('data-stage'));
+        }, { rootMargin: '-18% 0px -66% 0px', threshold: [0, 0.05, 0.2, 0.5] });
+        sections.forEach((section) => sectionObserver.observe(section));
+        const target = state.scrollTarget || 'stage-plan';
+        activate(target.replace(/^stage-/, ''));
+      }
+
+      function afterRender() {
+        const target = state.scrollTarget;
+        state.scrollTarget = '';
+        if (target) {
+          setTimeout(() => scrollToStage(target), 60);
+        }
+        setupSectionObserver();
+        if (state.modalOpen) {
+          requestAnimationFrame(() => {
+            const modal = document.querySelector('.modal');
+            if (modal) {
+              modal.scrollTop = 0;
+              modal.focus({ preventScroll: true });
+            }
+          });
+        }
+      }
+
+      document.addEventListener('click', async (event) => {
+        const el = event.target.closest('[data-action]');
+        if (!el) return;
+        const action = el.getAttribute('data-action');
+        if (action === 'modal-backdrop') {
+          if (event.target === el) closeModal();
+          return;
+        }
+        if (el.disabled) return;
+        switch (action) {
+          case 'scroll-to':
+            scrollToStage(el.getAttribute('data-target'));
+            break;
+          case 'reload-plan':
+            await loadPlan(state.planId, { restore: readPersisted(), initial: true });
+            break;
+          case 'refresh-related':
+            await refreshRelatedOrders();
+            break;
+          case 'query-scope':
+            await runSchedules(el.getAttribute('data-mode'), { page: 0 });
+            break;
+          case 'retry-schedule':
+            await runSchedules(state.schedules.mode || state.scheduleFilters.mode || 'plan', {
+              page: Number(state.schedules.page || 0),
+              restoreSolution: state.selectedSolution || '',
+            });
+            break;
+          case 'sched-page': {
+            const page = Number(el.getAttribute('data-page'));
+            if (Number.isInteger(page) && page >= 0) await runSchedules(state.schedules.mode || state.scheduleFilters.mode || 'plan', { page });
+            break;
+          }
+          case 'select-schedule':
+            await selectSchedule(el.getAttribute('data-code'), { silent: false });
+            break;
+          case 'clear-schedule':
+            clearSchedule();
+            break;
+          case 'skip-schedule':
+            skipSchedule();
+            break;
+          case 'make-preview':
+            await makePreview();
+            break;
+          case 'open-confirm':
+            openConfirm();
+            break;
+          case 'close-modal':
+            closeModal();
+            break;
+          case 'confirm-commit':
+            await confirmCommit();
+            break;
+          case 'track-order':
+            await trackOrder(el.getAttribute('data-id'));
+            break;
+          case 'refresh-tracking':
+            refreshTracking();
+            break;
+          case 'retry-boot':
+            await boot();
+            break;
+          default:
+            break;
+        }
+      });
+
+      document.addEventListener('change', (event) => {
+        const el = event.target.closest('[data-change]');
+        if (!el) return;
+        if (state.commit.phase === 'submitting') return;
+        const action = el.getAttribute('data-change');
+        if (action === 'plan') {
+          loadPlan(el.value, { restore: {} });
+        } else if (action === 'template') {
+          changeTemplate(el.value);
+        } else if (action === 'forwarder') {
+          changeForwarder(el.value);
+        } else if (action === 'ack') {
+          toggleAck(el.checked);
+        }
+      });
+
+      document.addEventListener('input', (event) => {
+        const el = event.target;
+        if (!(el instanceof HTMLInputElement)) return;
+        const field = el.getAttribute('data-input');
+        if (field === 'order-q') state.orderSearch.input = el.value;
+        else if (field === 'schedule-carrier') state.scheduleFilters.carrier = el.value;
+      });
+
+      document.addEventListener('submit', (event) => {
+        if (!(event.target instanceof HTMLFormElement)) return;
+        const form = event.target;
+        if (form.getAttribute('data-form') === 'schedules') {
+          event.preventDefault();
+          runSchedules(state.schedules.mode || state.scheduleFilters.mode || 'plan', { page: 0 });
+        } else if (form.getAttribute('data-form') === 'order-search') {
+          event.preventDefault();
+          searchOrders();
+        }
+      });
+
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && state.modalOpen) closeModal();
+      });
+
+      async function boot() {
+        state.bootError = '';
+        state.boot = null;
+        state.plans = [];
+        state.plansMeta = null;
+        state.planId = '';
+        state.plan = null;
+        state.planError = '';
+        state.preview = null;
+        state.previewError = '';
+        state.commit = { phase: 'idle' };
+        state.lastCreated = null;
+        state.tracking = null;
+        state.trackingError = '';
+        render();
+        try {
+          const bootstrap = await api('/api/bootstrap');
+          state.boot = bootstrap;
+          state.csrf = bootstrap.csrfToken;
+          await refreshPlanList({ silent: true });
+        } catch (error) {
+          state.boot = null;
+          state.bootError = error.message || String(error);
+          render();
+        }
+      }
+
+      boot();
+    })();
+  </script>
+</body>
+</html>
