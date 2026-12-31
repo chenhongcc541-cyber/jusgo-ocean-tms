@@ -15,12 +15,13 @@
 | 工作台 | 4PL UAT + JusGo UAT | 工作台输入框/快捷指令（新建 DSH 对话并发送原话）、4PL 需求与计划总数、订舱单总量/本月单量/已放舱 TEU/异常单量/当日待处理预警、四个数据源授权状态、最近运输计划与最近订舱单 |
 | 运输计划 | 4PL UAT `workflow.py demand-counts / plan-list / plan-detail` | 需求统计、计划分页列表、计划详情（货物行、运输段、箱量、时间） |
 | 订舱协同 | JusGo UAT `order-search / order-detail` | 订单号/状态筛选、分页列表、订舱单详情（状态时间线、箱型箱量、货代/报价状态、预警等） |
-| 在途跟踪 | 可切换：**天眼海运**（准时达智链 UAT，`sky-vigil-service` 只读接口）或 **JusGo 订舱进度**（UAT `order-search / progress-order`） | 顶部「在途跟踪数据源」分段开关：天眼数据展示订阅列表（按提单/订舱号精确、箱号精确、快捷筛选 EXCEPTION/ETA/AWAITING_LOADING/AWAITING_PICKUP）、选中订阅的 V1 详情、集装箱事件、关键里程碑（实际/预计/原预计含时区）、航段船名航次、预警历史、到港分析摘要；订舱进度展示订舱单列表、关联运单判定、逐运单进度与节点明细。天眼未配置 Key 时默认展示订舱进度，仍可切换到「天眼数据（未配置）」查看配置指引 |
+| 在途跟踪 | 可切换：**天眼海运**（准时达智链 UAT，`sky-vigil-service` 只读接口）或 **JusGo 订舱进度**（UAT `order-search / progress-order`） | 顶部「在途跟踪数据源」分段开关：天眼数据展示订阅列表（按提单/订舱号精确、箱号精确、快捷筛选 EXCEPTION/ETA/AWAITING_LOADING/AWAITING_PICKUP）、选中订阅的 V1 详情、集装箱事件、关键里程碑（实际/预计/原预计含时区）、航段船名航次、预警历史、到港分析摘要；订舱进度展示订舱单列表、关联运单判定、逐运单进度与节点明细。天眼未配置 Key 时默认展示订舱进度，仍可切换到「天眼数据（未配置）」；Key 可在工作台「配置授权 Key」中保存 |
 | 船期查询 | JusGo UAT `search / detail`（独立 `jusgo-schedule-uat` 包，`https://uat.jusda.cloud/api/`） | 起运港/目的港五字码、开船日期、周数窗口、直达/中转、船公司筛选；分页船期表；方案详情（船名航次、ETD/ETA/ATD/ATA、截点、共舱、中转） |
 | 异常中心 | JusGo UAT `order-status-count / order-statistics / order-search / order-detail / node-alerts` | 异常/预警概览、带 `alertTitle` 或 `EXCEPTION` 状态的候选订舱单、订单详情与状态时间线、风险/异常节点（AT_RISK/DELAYED/EXCEPTION/OVERDUE） |
 
 - **只读边界**：DSH 插件的六个页面和客户端接口只调用只读 CLI，不包含创建、修改、确认、提交、取消、发信、导入导出等页面操作。对话中的 Skill 支持受控写入：4PL 测试需求/计划创建与确认；订舱协同已更新为 50 个只读查询和 158 个写命令（`order-create` + 157 个注册表写接口）。订舱写入须先在对话中展示目标对象、参数与请求体并取得用户明确同意，CLI 执行时必传 `--confirm`，41 个高危命令另传 `--force`；157 个通用写接口尚未在 UAT 做真实写入实测。同仓 `workbench/` 是独立的业务协同前端，只开放“创建订舱单草稿”的二次确认单次写入，见下方说明。
 - **天眼**：数据源为准时达智链 **UAT** 开放平台（`https://uat.jusda.ai/api/`，配置在 `references/platform-connection.json` 的 `environment: uat`），需要 UAT API Key `JUSDA_ICHIAN_API_KEY`。未配置时在途跟踪默认展示 JusGo 订舱/节点进度，并如实标注天眼未配置、不伪造轨迹；已配置时默认优先展示天眼海运订阅/轨迹数据，也可手动切换回订舱进度。
+- **配置授权 Key（工作台页面内置）**：工作台「系统授权与数据源」下方提供「配置授权 Key」卡片，覆盖四个数据源：4PL 运输计划 `JUSLINK_4PL_UAT_TOKEN`、订舱协同 `JUSGO_BOOKING_UAT_TOKEN`、船期 `JUSGO_SCHEDULE_UAT_TOKEN`、天眼 `JUSDA_ICHIAN_API_KEY`。经 DSH 官方凭据接缝 `ctx.remote.credentials` 的 `describe / set / unset` 读写本机凭证存储（`refs.*`）：界面显示已配置状态、来源类别和脱敏预览，绝不显示或回传值本身；输入框为密码类型。保存后无需重启，下一次查询即生效（包装器每次调用重新读取凭证库，天眼 Key 的 Host 读取顺序为环境变量 → DSH 凭证库 → SKILL.md 配置行）。轮换用「输入新值 + 保存」，回退到环境/文件层用「清除存储值」；凭据服务不可用时整卡优雅降级为提示，不影响查询页其他功能。
 - **环境固定（当前全部为 UAT）**：运输计划 = 4PL UAT；订舱协同 = JusGo UAT 查询与 Skill CLI 受控写操作（订舱需求/询价等已知 404 路径仍不可用）；船期 = JusGo UAT 只读（`jusgo-schedule-uat`，`https://uat.jusda.cloud/api/`）；天眼 = 准时达智链 UAT（`https://uat.jusda.ai/api/`）；不提供环境/账号切换。
 - **合并后的模型工具**：`jusgo_transport_plan`（4PL UAT 只读/预览，写入命令被拒绝）、`jusgo_booking_uat`（订舱 50 个只读子命令，写入命令不在其白名单）、`jusgo_schedule`（UAT 船期 `search/detail/port-call`）、`jusgo_skill_hub_status`（四个 Skill 的授权与来源状态）。工具与工作台均不回显令牌明文；订舱写命令由 Skill CLI 包装器执行，写入前必须取得用户明确同意并传 `--confirm`（高危另传 `--force`）。
 
@@ -56,7 +57,7 @@
   - 运输计划：`engine/skills/juslink-4pl-transport-plan/scripts/juslink-4pl-env`，令牌顺序：DSH 凭证库 `refs.JUSLINK_4PL_UAT_TOKEN` → 本机受保护文件 `~/.config/juslink-4pl-uat/token`（0600）→ 环境变量 `JUSLINK_4PL_UAT_TOKEN`（仅前两者都不存在时）。
   - 订舱协同：`engine/skills/jusgo-booking-uat/scripts/jusgo-booking-uat-env`，优先 DSH 凭证库 `refs.JUSGO_BOOKING_UAT_TOKEN`，仅凭证库无值时回退环境变量 `JUSGO_BOOKING_UAT_TOKEN`（避免继承旧环境变量覆盖最新凭证）。
   - 船期（UAT）：`engine/skills/jusgo-schedule-uat/scripts/jusgo-schedule-uat-env`，优先 DSH 凭证库 `refs.JUSGO_SCHEDULE_UAT_TOKEN`，仅凭证库无值时回退环境变量 `JUSGO_SCHEDULE_UAT_TOKEN`；不读取生产变量 `JUSGO_SCHEDULE_PROD_TOKEN`。
-  - 天眼：不调用 Python 脚本；由 Host `lib/engine.mjs` 使用 Node `fetch` 直接请求天眼契约中的只读端点（`page-search` 及 V1 详情、containers、warning-history、track-detail、destination-arrival-analysis）。Key 取自环境变量 `JUSDA_ICHIAN_API_KEY` 或独立/内嵌 `jusda-ichian-platform/SKILL.md` 配置行；网关与服务名读取 `platform-connection.json`（当前 `environment: uat`，`https://uat.jusda.ai/api/` + `sky-vigil-service`），请求带 `Authorization: Bearer <Key>`、`clientId: sky_vigil`、`json`，`redirect: 'error'`，不跟随重定向、不打印 Key；仅调用只读接口，不调用 subscribe/resubscribe/cancel/share/update-booking-no 等写入。
+  - 天眼：不调用 Python 脚本；由 Host `lib/engine.mjs` 使用 Node `fetch` 直接请求天眼契约中的只读端点（`page-search` 及 V1 详情、containers、warning-history、track-detail、destination-arrival-analysis）。Key 按顺序取自环境变量 `JUSDA_ICHIAN_API_KEY` → DSH 凭证库 `refs.JUSDA_ICHIAN_API_KEY`（可由工作台「配置授权 Key」写入，每次调用重新读取）→ 独立/内嵌 `jusda-ichian-platform/SKILL.md` 配置行；网关与服务名读取 `platform-connection.json`（当前 `environment: uat`，`https://uat.jusda.ai/api/` + `sky-vigil-service`），请求带 `Authorization: Bearer <Key>`、`clientId: sky_vigil`、`json`，`redirect: 'error'`，不跟随重定向、不打印 Key；仅调用只读接口，不调用 subscribe/resubscribe/cancel/share/update-booking-no 等写入。
 - 令牌只在子进程环境中注入，不打印、不作为命令行参数传递、不出现在路由响应中；状态检测仅返回 `configured` 与来源类别。
 - 运行需要 Python 3.9+（默认查找 `/usr/bin/python3` 或环境变量 `JUSGO_SKILL_PYTHON` / `JUSGO_TMS_PYTHON`）。
 - 本插件自身注册四个 Skill，对话“发起对话”不依赖任何其他技能插件；原 `jusgo-skill-hub` 已停用并移除，其源码目录仅作历史备份保留。
@@ -67,7 +68,7 @@
 NODE="$HOME/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/node/bin/node"
 "$NODE" build.mjs                     # src/ -> client.js
 "$NODE" --check index.js && "$NODE" --check lib/engine.mjs && "$NODE" --check lib/catalog.mjs && "$NODE" --check lib/tools.mjs && "$NODE" --check client.js
-"$NODE" --test tests/*.test.mjs       # 离线：engine 13 项 + 合并后的 Skill 注册/工具/授权/清单 12 项（共 25 项）
+"$NODE" --test tests/*.test.mjs       # 离线：engine 13 项 + 合并后的 Skill 注册/工具/授权/清单 12 项 + 授权 Key 配置卡 1 项（共 26 项）
 (cd engine/skills/jusgo-booking-uat && python3 -B validation/test_cli.py)  # 订舱 CLI 离线 22 项
 python3 -X utf8 -B workbench/tests/test_bridge.py  # 本地协同台离线测试（模拟 CLI，不写 UAT）
 ```

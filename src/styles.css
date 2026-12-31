@@ -369,6 +369,13 @@
 .otms-page-enter { animation: otms-fade .18s ease-out; }
 @keyframes otms-fade { from { opacity: .55; } to { opacity: 1; } }
 
+/* Credential authorization manager */
+.otms-auth-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; margin-top: 10px; }
+.otms-auth-row { min-width: 0; padding: 12px; border-radius: 12px; border: 0; background: var(--otms-fill); }
+.otms-auth-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid var(--otms-line); }
+.otms-auth-meta { margin-top: 8px; font-size: 12px; line-height: 1.55; color: var(--otms-secondary); overflow-wrap: anywhere; }
+.otms-auth-input { flex: 1 1 220px; min-width: 0; }
+
 /* Responsive */
 @media (max-width: 900px) {
   .otms-two-col { grid-template-columns: 1fr; }

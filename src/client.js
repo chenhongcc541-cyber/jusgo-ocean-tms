@@ -169,6 +169,131 @@ window.__ModuleLoader__.load({
         h('dd', null, children));
     }
 
+    const AUTH_ROWS = [
+      { ref: 'JUSLINK_4PL_UAT_TOKEN', label: '4PL 运输计划 · UAT', hint: '运输需求与计划查询、受控写入' },
+      { ref: 'JUSGO_BOOKING_UAT_TOKEN', label: 'JusGo 订舱协同 · UAT', hint: '订舱查询与受控建单' },
+      { ref: 'JUSGO_SCHEDULE_UAT_TOKEN', label: 'JusGo 船期 · UAT', hint: '船期搜索与方案详情' },
+      { ref: 'JUSDA_ICHIAN_API_KEY', label: '天眼 · 准时达智链 UAT', hint: '海运订阅与轨迹（只读）' },
+    ];
+
+    function secretCheck(raw) {
+      const value = String(raw == null ? '' : raw).trim();
+      if (!value) return { ok: false, message: '不能为空。' };
+      if (!/^[\x21-\x7E]+$/.test(value)) return { ok: false, message: '包含无法放入请求头的字符。' };
+      if (value.length > 4096) return { ok: false, message: '长度超出上限。' };
+      return { ok: true, value };
+    }
+
+    function AuthManager({ ctx }) {
+      const [rows, setRows] = useState({});
+      const [drafts, setDrafts] = useState({});
+      const [busy, setBusy] = useState({});
+      const [messages, setMessages] = useState({});
+      const [serviceError, setServiceError] = useState('');
+      const seqRef = useRef(0);
+      async function describeRefs(refs) {
+        const seq = ++seqRef.current;
+        try {
+          const response = await ctx.remote.credentials.describe(refs);
+          if (seqRef.current !== seq) return null;
+          const map = response && response.value ? response.value : (response || {});
+          setRows((prev) => Object.assign({}, prev, map));
+          setServiceError('');
+          return map;
+        } catch (err) {
+          if (seqRef.current !== seq) return null;
+          setServiceError((err && err.message) || String(err));
+          return null;
+        }
+      }
+      useEffect(() => {
+        describeRefs(AUTH_ROWS.map((row) => row.ref));
+        return () => { seqRef.current += 1; };
+      }, []);
+      async function saveToken(row) {
+        const check = secretCheck(drafts[row.ref]);
+        if (!check.ok) {
+          setMessages((prev) => Object.assign({}, prev, { [row.ref]: { kind: 'error', text: check.message } }));
+          return;
+        }
+        setBusy((prev) => Object.assign({}, prev, { [row.ref]: 'save' }));
+        setMessages((prev) => Object.assign({}, prev, { [row.ref]: null }));
+        try {
+          await ctx.remote.credentials.set(row.ref, check.value);
+          const map = await describeRefs([row.ref]);
+          const next = map && map[row.ref];
+          setDrafts((prev) => Object.assign({}, prev, { [row.ref]: '' }));
+          setMessages((prev) => Object.assign({}, prev, { [row.ref]: next && next.configured
+            ? { kind: null, text: '已保存。下一次查询即使用此值，无需重启。' }
+            : { kind: 'error', text: '写入请求已完成，但回读未见生效；请检查 DSH 凭证存储是否可写。' } }));
+        } catch (err) {
+          setMessages((prev) => Object.assign({}, prev, { [row.ref]: { kind: 'error', text: (err && err.message) || String(err) } }));
+        } finally {
+          setBusy((prev) => Object.assign({}, prev, { [row.ref]: null }));
+        }
+      }
+      async function clearToken(row) {
+        setBusy((prev) => Object.assign({}, prev, { [row.ref]: 'unset' }));
+        setMessages((prev) => Object.assign({}, prev, { [row.ref]: null }));
+        try {
+          await ctx.remote.credentials.unset(row.ref);
+          await describeRefs([row.ref]);
+          setMessages((prev) => Object.assign({}, prev, { [row.ref]: { kind: null, text: '已清除存储值；若环境变量等回退层仍有值，将继续生效。' } }));
+        } catch (err) {
+          setMessages((prev) => Object.assign({}, prev, { [row.ref]: { kind: 'error', text: (err && err.message) || String(err) } }));
+        } finally {
+          setBusy((prev) => Object.assign({}, prev, { [row.ref]: null }));
+        }
+      }
+      function authBadge(info) {
+        if (!info) return h('span', { className: 'otms-badge' }, '读取中');
+        if (info.configured) return h('span', { className: 'otms-badge is-ok', title: '来源 ' + (info.source || '') }, '已配置');
+        if (info.writable === false) return h('span', { className: 'otms-badge is-danger' }, '缺少（存储不可写）');
+        return h('span', { className: 'otms-badge is-warn' }, '缺少');
+      }
+      return h('div', { className: 'otms-panel', style: { marginTop: '16px' } },
+        h('div', { className: 'otms-panel-head' },
+          h('h3', null, '配置授权 Key'),
+          h('span', null, '保存在本机 DSH 凭证存储；界面不显示或回传值本身')),
+        serviceError ? h(Note, { kind: 'error' }, '凭据服务当前不可用：' + serviceError) : null,
+        !serviceError ? h('div', { className: 'otms-note', style: { marginTop: 0 } },
+          '在此保存各数据源的 API Key / Token（写入本机 DSH 凭证存储的 refs 配置）。保存后无需重启，下一次查询即生效；存储值优先于环境变量或 Skill 文件中的旧值。') : null,
+        !serviceError ? h('div', { className: 'otms-auth-grid' }, AUTH_ROWS.map((row) => {
+          const info = rows[row.ref];
+          const state = busy[row.ref] || null;
+          const msg = messages[row.ref];
+          return h('div', { className: 'otms-auth-row', key: row.ref },
+            h('div', { className: 'otms-auth-title' },
+              h('span', { className: 'otms-strong' }, row.label),
+              authBadge(info)),
+            h('div', { className: 'otms-auth-meta' },
+              row.hint, ' · ', h('span', { className: 'otms-mono' }, row.ref),
+              info && info.source ? ' · 来源 ' + info.source : '',
+              info && info.masked ? ' · ' + info.masked : ''),
+            h('div', { className: 'otms-actions', style: { marginTop: '9px' } },
+              h('input', {
+                type: 'password',
+                className: 'otms-input otms-auth-input',
+                autoComplete: 'new-password',
+                spellCheck: false,
+                disabled: Boolean(state),
+                placeholder: info && info.configured ? '留空则不修改；输入新值即轮换' : '输入 Key / Token',
+                value: drafts[row.ref] || '',
+                onInput: (e) => setDrafts((prev) => Object.assign({}, prev, { [row.ref]: e.target.value })),
+              }),
+              h('button', {
+                type: 'button', className: 'otms-btn primary small',
+                disabled: Boolean(state) || !(drafts[row.ref] || '').trim(),
+                onClick: () => saveToken(row),
+              }, state === 'save' ? '保存中…' : '保存'),
+              info && info.configured && info.writable !== false ? h('button', {
+                type: 'button', className: 'otms-btn small', disabled: Boolean(state),
+                onClick: () => clearToken(row),
+              }, state === 'unset' ? '清除中…' : '清除存储值') : null),
+            msg ? h('div', { className: 'otms-note' + (msg.kind ? ' is-' + msg.kind : ''), style: { marginTop: '7px' } }, msg.text) : null);
+        })) : null);
+    }
+
     function SparkleIcon({ size = 16 }) {
       return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': true, focusable: 'false' },
         h('path', { d: 'M11.2 2.6c.32 4.3 2.9 6.88 7.2 7.2-4.3.32-6.88 2.9-7.2 7.2-.32-4.3-2.9-6.88-7.2-7.2 4.3-.32 6.88-2.9 7.2-7.2Z' }),
@@ -240,7 +365,8 @@ window.__ModuleLoader__.load({
             h(StatusItem, { label: 'JusGo 订舱协同 · UAT', ok: status.booking.configured }),
             h(StatusItem, { label: 'JusGo 船期 · UAT', ok: status.schedule.configured }),
             h(StatusItem, { label: '天眼 · 准时达智链 UAT', ok: status.sky.configured })) : null,
-          !status || !status.sky.configured ? h('div', { className: 'otms-note is-warn', style: { marginTop: '10px' } }, '天眼 API Key 尚未配置（JUSDA_ICHIAN_API_KEY）。') : null,
+          !status || !status.sky.configured ? h('div', { className: 'otms-note is-warn', style: { marginTop: '10px' } }, '天眼 API Key 尚未配置（JUSDA_ICHIAN_API_KEY）；可在下方「配置授权 Key」中填写。') : null,
+          h(AuthManager, { ctx }),
           h('div', { className: 'otms-two-col', style: { marginTop: '16px' } },
             h('div', { className: 'otms-panel' },
               h('div', { className: 'otms-panel-head' }, h('h3', null, '最近运输计划'), h('button', { type: 'button', className: 'otms-btn small', onClick: () => onNavigate('plans') }, '查看全部 →')),
@@ -1273,7 +1399,7 @@ window.__ModuleLoader__.load({
       }
       function navigate(id) { setTab(id); setLaunchNotice(''); }
       let page = null;
-      if (tab === 'home') page = h(HomePage, { onNavigate: navigate, prompt, setPrompt, onLaunch: launch, launching, launchNotice });
+      if (tab === 'home') page = h(HomePage, { ctx, onNavigate: navigate, prompt, setPrompt, onLaunch: launch, launching, launchNotice });
       else if (tab === 'plans') page = h(PlansPage, { onLaunch: launch, launching });
       else if (tab === 'bookings') page = h(BookingsPage, { onLaunch: launch, launching });
       else if (tab === 'tracking') page = h(TrackingPage, { onLaunch: launch, launching });
@@ -1303,7 +1429,7 @@ window.__ModuleLoader__.load({
       return active ? h(Panel, { ctx }) : null;
     }
 
-    exports.inject = ['slots', 'layout', 'sessions'];
+    exports.inject = ['slots', 'layout', 'sessions', 'remote', 'remote:credentials'];
     exports.apply = function apply(ctx) {
       const BoundPanel = () => h(Entry, { ctx });
       ctx.effect(() => {

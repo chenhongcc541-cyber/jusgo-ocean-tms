@@ -219,6 +219,30 @@ test('systemStatus detects credentials without exposing secret values', () => {
   }
 });
 
+test('sky key rotates through the DSH credential store without exposure', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'jusgo-ocean-tms-test-'));
+  try {
+    mkdirSync(join(home, '.dsh'), { recursive: true });
+    writeFileSync(join(home, '.dsh', '.credentials.yaml'), 'version: 1\nrefs:\n  JUSDA_ICHIAN_API_KEY: sky-store-secret\n');
+    const status = systemStatus({ env: {}, home, root: PLUGIN_ROOT });
+    assert.equal(status.sky.configured, true);
+    assert.equal(status.sky.source, 'credential-store');
+    const serialized = JSON.stringify(status);
+    assert.equal(serialized.includes('sky-store-secret'), false);
+    const calls = [];
+    const engine = createEngine({
+      python: 'py', env: {}, home, root: PLUGIN_ROOT,
+      run: async () => fail(2, { error: 'UNEXPECTED' }),
+      fetchImpl: async (url, options) => { calls.push({ url, options }); return { ok: true, status: 200, text: async () => '{}' }; },
+    });
+    await engine.skySubscriptions({});
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].options.headers.Authorization, 'Bearer sky-store-secret');
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test('sky subscriptions call the fixed UAT gateway with lossless IDs and safe headers', async () => {
   const calls = [];
   const raw = '{"success":true,"data":{"content":[{"id":6095214108161732609,"displayNo":"181AY26C0750501J1","subscriptionNoType":"BOOKING_NO","carrierCode":"MEDU","carrierName":"地中海航运","dataReceivingStatus":"SUCCEED","polFiveCode":"CNYTN","podFiveCode":"HNPCR","milestoneName":"还空箱","eventDesc":"Empty Returned","eventTime":{"time":1789624800000,"timeStr":null,"zone":"UTC-6"}}],"totalElements":1,"totalPages":1,"number":0,"size":10}}';
@@ -359,6 +383,15 @@ test('manifest, display resources and embedded engine skills are complete', () =
   assert.ok(client.includes('jusgo-ocean-tms'));
   assert.ok(client.includes('工作台'));
   for (const label of ['运输计划', '订舱协同', '在途跟踪', '船期查询', '异常中心', '天眼数据', '订舱进度']) assert.ok(client.includes(label), 'client missing ' + label);
+  assert.ok(client.includes("'remote', 'remote:credentials'"), 'client must inject the remote credentials namespace');
+  assert.ok(client.includes('ctx.remote.credentials.describe'), 'client must read credential metadata via the seam');
+  assert.ok(client.includes('ctx.remote.credentials.set'), 'client must write keys via the seam');
+  assert.ok(client.includes('ctx.remote.credentials.unset'), 'client must clear stored values via the seam');
+  assert.ok(client.includes("type: 'password'"), 'key inputs must not echo values');
+  assert.ok(client.includes('配置授权 Key'), 'client must expose the authorization manager');
+  for (const ref of ['JUSLINK_4PL_UAT_TOKEN', 'JUSGO_BOOKING_UAT_TOKEN', 'JUSGO_SCHEDULE_UAT_TOKEN', 'JUSDA_ICHIAN_API_KEY']) {
+    assert.ok(client.includes(ref), 'client missing credential ref ' + ref);
+  }
   assert.ok(client.includes('sky_subscriptions'));
   assert.ok(client.includes('sky_subscription_detail'));
   assert.ok(client.includes("'data-page': tab"));
