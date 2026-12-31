@@ -194,7 +194,12 @@ window.__ModuleLoader__.load({
       async function describeRefs(refs) {
         const seq = ++seqRef.current;
         try {
-          const response = await ctx.remote.credentials.describe(refs);
+          const remote = ctx && ctx.remote;
+          if (!remote || !remote.credentials || typeof remote.credentials.describe !== 'function') {
+            setServiceError('当前环境未提供凭据服务。');
+            return null;
+          }
+          const response = await remote.credentials.describe(refs);
           if (seqRef.current !== seq) return null;
           const map = response && response.value ? response.value : (response || {});
           setRows((prev) => Object.assign({}, prev, map));
@@ -294,6 +299,23 @@ window.__ModuleLoader__.load({
         })) : null);
     }
 
+    class AuthBoundary extends React.Component {
+      constructor(props) {
+        super(props);
+        this.state = { error: null };
+      }
+      static getDerivedStateFromError(error) { return { error }; }
+      componentDidCatch(error) { try { console.warn('jusgo-ocean-tms: authorization manager crashed', error); } catch (_) {} }
+      render() {
+        if (this.state.error) {
+          return h('div', { className: 'otms-panel', style: { marginTop: '16px' } },
+            h('div', { className: 'otms-panel-head' }, h('h3', null, '配置授权 Key')),
+            h(Note, { kind: 'error' }, '授权配置组件当前不可用：' + String(this.state.error && this.state.error.message || this.state.error) + '。查询功能不受影响；密钥仍可通过环境变量或本机凭证文件提供。'));
+        }
+        return this.props.children;
+      }
+    }
+
     function SparkleIcon({ size = 16 }) {
       return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': true, focusable: 'false' },
         h('path', { d: 'M11.2 2.6c.32 4.3 2.9 6.88 7.2 7.2-4.3.32-6.88 2.9-7.2 7.2-.32-4.3-2.9-6.88-7.2-7.2 4.3-.32 6.88-2.9 7.2-7.2Z' }),
@@ -321,7 +343,7 @@ window.__ModuleLoader__.load({
         launchNotice ? h('div', { className: 'otms-notice is-warn', role: 'status' }, launchNotice) : null);
     }
 
-    function HomePage({ onNavigate, prompt, setPrompt, onLaunch, launching, launchNotice }) {
+    function HomePage({ ctx, onNavigate, prompt, setPrompt, onLaunch, launching, launchNotice }) {
       const [state, setState] = useState({ loading: true, error: '', data: null });
       const [reload, setReload] = useState(0);
       useEffect(() => {
@@ -366,7 +388,7 @@ window.__ModuleLoader__.load({
             h(StatusItem, { label: 'JusGo 船期 · UAT', ok: status.schedule.configured }),
             h(StatusItem, { label: '天眼 · 准时达智链 UAT', ok: status.sky.configured })) : null,
           !status || !status.sky.configured ? h('div', { className: 'otms-note is-warn', style: { marginTop: '10px' } }, '天眼 API Key 尚未配置（JUSDA_ICHIAN_API_KEY）；可在下方「配置授权 Key」中填写。') : null,
-          h(AuthManager, { ctx }),
+          h(AuthBoundary, null, h(AuthManager, { ctx })),
           h('div', { className: 'otms-two-col', style: { marginTop: '16px' } },
             h('div', { className: 'otms-panel' },
               h('div', { className: 'otms-panel-head' }, h('h3', null, '最近运输计划'), h('button', { type: 'button', className: 'otms-btn small', onClick: () => onNavigate('plans') }, '查看全部 →')),

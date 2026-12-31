@@ -384,7 +384,7 @@ test('manifest, display resources and embedded engine skills are complete', () =
   assert.ok(client.includes('工作台'));
   for (const label of ['运输计划', '订舱协同', '在途跟踪', '船期查询', '异常中心', '天眼数据', '订舱进度']) assert.ok(client.includes(label), 'client missing ' + label);
   assert.ok(client.includes("'remote', 'remote:credentials'"), 'client must inject the remote credentials namespace');
-  assert.ok(client.includes('ctx.remote.credentials.describe'), 'client must read credential metadata via the seam');
+  assert.ok(client.includes('remote.credentials.describe'), 'client must read credential metadata via the seam');
   assert.ok(client.includes('ctx.remote.credentials.set'), 'client must write keys via the seam');
   assert.ok(client.includes('ctx.remote.credentials.unset'), 'client must clear stored values via the seam');
   assert.ok(client.includes("type: 'password'"), 'key inputs must not echo values');
