@@ -116,3 +116,10 @@ description: 通过随包 CLI 查询并操作 JusGo UAT 环境订舱协同，共
 | 运输异常协作 | 2 | 标记/解决异常节点 |
 
 本 skill 提供 50 个只读查询与 158 个写命令（`order-create` + 157 个写接口），写命令均须 `--confirm`、41 个高危命令另须 `--force`，不预取、不循环查询、不自动重试。原 `sharp-tdoc` 的 `POST /booking-entity-configs/search` 在 UAT 未部署（2026-12-23、12-26、12-28 实测 404），已从本 skill 移除；50 个只读查询均为 2026-12-28、2026-12-30 实测可通的接口。装箱单导出 `GET /shipments/packing-details/export` 返回 xlsx 二进制，未纳入。`order-create` 按 `ai-booking-collaboration-api.yaml` 的 `BookingOrderDTO` 与 UAT `api-docs` 实现（UAT 已暴露 `POST /booking-orders/create`），尚未做真实建单实测；157 个写接口命令按同一 yaml 的写操作全量生成（`scripts/write-registry.json`），同样未做真实写入实测，首次执行前须由用户确认目标对象与请求体。
+
+## 结果展示形式（HTML 交付）
+
+- 查询、分析、对比、统计、报告类结果，默认生成一个自包含 HTML 页面并作为交付物展示，不需要用户在对话中额外要求“按 HTML 展示”；用户明确要求其他形式（Markdown 表格、纯文本等）时以当次要求为准。
+- 页面标准：单文件、内联样式与脚本、不引用任何外部网络资源（无 CDN）、自适应布局（320px 起无横向溢出）、兼容浅色与深色主题、界面与内容使用中文；数据需注明来源环境（JusGo UAT）、查询时间与时间口径。
+- 简短确认、进度同步、纯代码/命令片段等轻量回复保持普通文本，不为它们生成页面；拿不准时优先按 HTML 处理。
+- 本节只改变结果的组织与展示方式，不改变数据边界与写入门禁：空结果如实展示，写入仍必须先预览并取得用户明确同意，页面不回显令牌。

@@ -49,6 +49,8 @@ test('bundled catalog loads exactly four Skills with the expected names and meta
   for (const skill of skills) {
     assert.ok(skill.description.length > 20, skill.name + ' description too short');
     assert.ok(skill.content.includes('插件运行环境（jusgo-ocean-tms）'), skill.name + ' missing plugin note');
+    assert.ok(skill.content.includes('结果展示形式（HTML 交付）'), skill.name + ' missing HTML output default');
+    assert.ok(skill.content.includes('不引用任何外部网络资源'), skill.name + ' HTML rule missing no-CDN requirement');
     assert.ok(existsSync(skill.skillFile));
     assert.ok(existsSync(skill.skillDir));
   }
